@@ -362,7 +362,6 @@ const SPL={
 };
 const PRIOP={chest:['chestfly'],back:['hpull'],shoulders:['latraise'],arms:['bicep','tricep'],legs:['quadiso'],glutes:['glute']};
 const PRIOM={chest:['chest'],back:['back'],shoulders:['shoulders'],arms:['biceps','triceps'],legs:['quads','hams'],glutes:['glutes']};
-const MEALS=[['b','Breakfast'],['l','Lunch'],['d','Dinner'],['s','Snacks']];
 
 /* ---------- Dates and helpers ---------- */
 const $=s=>document.querySelector(s);
@@ -509,11 +508,13 @@ function vDiary(){
  ${num(A.ae)&&(A.w||[]).length?'<p class="mute" style="margin-top:8px">Health’s active energy already includes workouts tracked by your phone or watch, so it replaces the steps and workout estimates for this day.</p>':''}
  ${list.length?`<p class="tip">Estimated burn today ${k0(burn)} kcal (resting ${k0(bmrOn(cur))} + activity ${k0(act.k)} + digestion). Eaten minus burned: <b>${bal>0?'+':'−'}${k0(Math.abs(bal))} kcal</b>, a predicted ${kg(bal)} for the day.</p>`:''}</article>`;
  const yest=dayList(addD(cur,-1));
- const meals=MEALS.map(([m,label])=>{const es=list.filter(e=>e.m===m);const tot=es.reduce((a,e)=>a+kOf(e),0);const ym=yest.filter(e=>e.m===m);
+ const ML=mealList(cur),known=new Set(ML.map(x=>x[0]));
+ const meals=ML.map(([m,label])=>{const es=m==='_o'?list.filter(e=>!known.has(e.m)):list.filter(e=>e.m===m);const tot=es.reduce((a,e)=>a+kOf(e),0);const ym=yest.filter(e=>e.m===m);
   return`<article class="card"><div class="row sp"><h2>${label}</h2><b class="num">${k0(tot)} kcal</b></div>
   ${es.map(e=>`<button class="ent" data-act="editent" data-id="${esc(e.id)}"><span><b style="font-weight:600">${esc(e.n)}</b><br><span class="mute">${esc(portionLabel(e))}</span></span><b>${k0(kOf(e))}</b></button>`).join('')}
-  <div class="row" style="margin-top:6px"><button class="btn b s" data-act="add" data-m="${m}">+ Add food</button>${!es.length&&ym.length?`<button class="lk" data-act="repeat" data-m="${m}">Repeat yesterday's ${label.toLowerCase()} (${k0(ym.reduce((a,e)=>a+kOf(e),0))} kcal)</button>`:''}</div></article>`}).join('');
- return head+`<div class="wrap">${meals}${actCard}</div>`}
+  <div class="row" style="margin-top:6px">${m==='_o'?'':`<button class="btn b s" data-act="add" data-m="${m}">+ Add food</button>`}${es.length?`<button class="lk" data-act="copymeal" data-m="${m}">Copy to…</button>`:''}${!es.length&&ym.length?`<button class="lk" data-act="repeat" data-m="${m}">Repeat yesterday's ${label.toLowerCase()} (${k0(ym.reduce((a,e)=>a+kOf(e),0))} kcal)</button>`:''}</div></article>`}).join('');
+ if(cur===today())autoCheck();
+ return head+`<div class="wrap">${lessonCard()}${checkCard()}${cycleCard()}${meals}${list.length?'<div class="row" style="margin-top:10px"><button class="lk" data-act="copymeal" data-m="*">Copy this whole day to…</button></div>':''}${waterCard()}${actCard}</div>`}
 
 /* ---------- My foods ---------- */
 let foodQ='';
@@ -681,6 +682,9 @@ function vMore(){
  const T=themeNow();
  return band(`<p class="lbl">Limit, body weight, strength and appearance</p><h1>More</h1>`)+`<div class="wrap">
  ${installCard()}
+ ${prefsCard()}
+ ${mealsCard()}
+ ${lessonsLib()}
  ${healthCard()}
  <div class="card"><h2>Appearance</h2><p class="mute" style="margin-top:4px">Mode</p>
  <div class="tabs" style="margin-top:6px">${[['system','Match phone'],['light','Light'],['dark','Dark']].map(([k,l])=>`<button class="${(T.mode||'system')===k?'on':''}" data-act="thmode" data-v="${k}">${l}</button>`).join('')}</div>
@@ -696,6 +700,108 @@ function vMore(){
  <div class="row" style="margin-top:10px">${ME&&ME.role==='admin'&&!VIEW?'<a class="btn b s" href="#admin" style="text-decoration:none;display:inline-flex;align-items:center">Admin: manage users</a>':''}<button class="btn g s" data-act="logout">Log out</button></div>
  <details style="margin-top:12px"><summary class="lk">Change password</summary><form id="pwf"><label class="f">Current password<input name="current" type="password" autocomplete="current-password" required></label><label class="f">New password<input name="next" type="password" autocomplete="new-password" minlength="8" required></label><button class="btn g s" style="margin-top:10px" type="submit">Update password</button></form></details></div>
  <div class="card"><h2>Backup</h2><p class="mute">Copy everything as text to keep a spare copy.</p><textarea id="bk" rows="3" aria-label="Backup data"></textarea><div class="row" style="margin-top:10px"><button class="btn g s" data-act="bkcopy">Copy backup</button><button class="btn g s" data-act="bkload">Restore pasted backup</button><button class="btn g s" data-act="reset">Erase everything</button></div></div></div>`}
+
+const LESSONS=[
+['n1','Nutrition','Protein is the easy win','Aim for roughly 1.6–2.2 g of protein per kg of body weight a day. It keeps you fuller, protects muscle when dieting and helps you build it when training. Split it over 3–5 meals.'],
+['t1','Training','Progressive overload, simply','Muscles grow when you ask a little more of them over time: one more rep, a bit more weight, or an extra set. The app’s tips on each exercise do this for you, session by session.'],
+['n2','Nutrition','Weigh, don’t guess','Eyeballing portions is where most calorie counts go wrong, especially oils, cereal, pasta and nut butters. A cheap kitchen scale for a couple of weeks teaches you what portions really look like.'],
+['r1','Recovery','Sleep is a training tool','7–9 hours of sleep helps muscle recovery, hunger control and performance. Short sleep tends to push appetite up the next day, so a bad night can show up in your diary.'],
+['t2','Training','Stop 1–3 reps short','Most sets don’t need to go to complete failure. Stopping with 1–3 good reps left gives nearly all of the muscle-building benefit with much less fatigue. Save failure for the last set of isolation moves.'],
+['n3','Nutrition','Scale weight swings','Day-to-day weight can move 1–2 kg from water, salt, carbs and digestion alone. Judge progress on your weekly average, which is what the app’s check-in uses, not any single morning.'],
+['t3','Training','10–20 sets a week','For most people, about 10–20 hard sets per muscle each week, spread over two or more sessions, is the sweet spot for growth. The Progress tab shows your weekly sets.'],
+['n4','Nutrition','Liquid calories add up','Lattes, juices, smoothies and alcohol can add hundreds of calories without filling you up. Logging drinks is one of the quickest ways to find hidden calories.'],
+['h1','Habits','Log before you eat','Logging a meal before eating it, even a rough estimate, makes it easier to stay on track and change course if it’s more than you expected.'],
+['t4','Training','Full range of motion','Training through a full range, especially the stretched position at the bottom of a lift, tends to build more muscle than half reps. Use a weight you can control the whole way.'],
+['n5','Nutrition','Fibre and volume','Vegetables, fruit, potatoes, oats and beans give lots of food for fewer calories, which helps with hunger on a diet. Aim for some at most meals.'],
+['r2','Recovery','Deloads aren’t lazy','Every 6–8 weeks, a lighter week with fewer sets lets joints and your nervous system catch up. You usually come back stronger. Use the Deload option on the Workout tab.'],
+['n6','Nutrition','Rate of fat loss','Losing about 0.5–1% of body weight a week is a good pace. Faster tends to cost muscle and is harder to stick to.'],
+['t5','Training','Rest long enough','For big lifts, 2–3 minutes between sets lets you lift more and keep reps up. Short rests feel harder but usually mean less total work.'],
+['h2','Habits','Plan for the weekend','Weekends are where most diets drift. Leaving a few hundred calories spare from weekdays, or planning one meal out, beats “starting again Monday”.'],
+['n7','Nutrition','Alcohol and progress','Alcohol has 7 kcal per gram, can disturb sleep and lowers how much you care about the next snack. If you drink, log it and keep it to a planned amount.'],
+['t6','Training','Technique before load','Adding weight to a shaky movement mostly adds injury risk. Film a set or watch the form video, then load it up once it looks the same every rep.'],
+['r3','Recovery','Steps matter','Daily walking burns more calories over a week than most people expect, and it’s easy to recover from. 7,000–10,000 steps is a great target alongside lifting.'],
+['n8','Nutrition','Eating out','Restaurant meals often have more oil and butter than you’d use at home. When estimating, round up, or use Snap your meal and add a note like “restaurant”.'],
+['t7','Training','Mind the warm-up','A few minutes of easy movement and 1–2 light sets before your first heavy lift raises performance and makes joints feel better. The warm-up card on each workout has you covered.'],
+['h3','Habits','Consistency beats perfect','Hitting your targets most days for months beats a perfect week followed by a crash. Aim for good enough, often.'],
+['n9','Nutrition','Building muscle on a surplus','When building, a small surplus (about 5–10% above maintenance) is enough. Bigger surpluses mostly add fat, not extra muscle.'],
+['t8','Training','Track your lifts','Writing down what you lifted is the only reliable way to know you’re progressing. If strength goes up over weeks, muscle is very likely coming along too.'],
+['r4','Recovery','Stress and appetite','High stress can raise appetite and water retention. A short walk, decent sleep and planned meals help more than willpower in the moment.'],
+['n10','Nutrition','Carbs are not the enemy','Carbohydrates fuel hard training. For fat loss, total calories matter far more than cutting carbs; keep enough to train well.'],
+['t9','Training','Machines count','Machines and cables are excellent for building muscle: stable, easy to load and safe to push close to failure. Free weights aren’t required to get great results.'],
+['h4','Habits','Prepare your food','Batch-cooking a few protein-rich meals for the week makes the good choice the easy one when you’re tired or busy.'],
+['n11','Nutrition','Hydration','Most people do well with around 2–3 litres of fluid a day, more when training or in heat. Thirst and pale urine are decent guides. Track it with the Water card.'],
+['t10','Training','Rep ranges','Anywhere from about 5 to 30 reps can build muscle if sets are taken close to failure. Heavier ranges also build strength; lighter ones are easier on joints.'],
+['r5','Recovery','Soreness isn’t the goal','Muscle soreness doesn’t mean a workout was good, and lack of it doesn’t mean it was bad. Progress in your logbook is the better signal.'],
+['n12','Nutrition','Recomposition','Beginners, people returning to training and those with more body fat can often lose fat and gain muscle at the same time. Weight may barely move while your shape changes. Watch the Recomp card.'],
+['h5','Habits','Weigh in the same way','Weigh first thing in the morning, after the toilet, before eating, in similar clothing. That makes the weekly average far more reliable.'],
+['t11','Training','Unilateral work','Single-leg and single-arm exercises fix imbalances and are easy on the back. Bulgarian split squats and one-arm rows are great value.'],
+['n13','Nutrition','Hunger tricks','Protein, high-volume foods, eating slowly and not drinking your calories all reduce hunger. Spreading calories over fewer, bigger meals helps some people too.'],
+['r6','Recovery','Pain vs effort','Muscle burn and effort are normal; sharp, pinching or joint pain is not. Swap the exercise, reduce the range, and see a physio if it persists.'],
+['h6','Habits','Celebrate non-scale wins','Strength PRs, looser clothes, more energy and better sleep are all progress. Share them from the app; they keep motivation up when the scale is slow.']];
+
+/* ---------- Meals, water, copying, lessons, weekly check-in, cycle ---------- */
+const DEF_MEALS=[['b','Breakfast'],['l','Lunch'],['d','Dinner'],['s','Snacks']];
+function mealList(d){const L=(S&&Array.isArray(S.meals)&&S.meals.length)?S.meals:DEF_MEALS;if(d){const ks=new Set(L.map(x=>x[0]));if(dayList(d).some(e=>!ks.has(e.m)))return L.concat([['_o','Other']])}return L}
+const mealName=k=>(mealList().find(x=>x[0]===k)||[0,'Other'])[1];
+const myMeals=()=>(S.meals&&S.meals.length?S.meals:DEF_MEALS).map(x=>[...x]);
+const waterOn=d=>num(LOG[d.slice(0,7)]?.water?.[d]);
+function setWater(d,ml){const ym=d.slice(0,7);LOG[ym]=LOG[ym]||{u:0,days:{}};LOG[ym].water=LOG[ym].water||{};LOG[ym].water[d]=Math.max(0,Math.round(ml));saveLog(ym)}
+function waterCard(){const ml=waterOn(cur),g=num(S.waterGoal)||2000,pct=Math.min(100,ml/g*100);
+ return`<article class="card"><div class="row sp"><h2>Water</h2><b class="num">${+(ml/1000).toFixed(2)} / ${+(g/1000).toFixed(2)} L</b></div>
+ <div class="track" style="height:12px;margin-top:10px"><i style="width:${pct}%;background:#3b82f6"></i></div>
+ <div class="row" style="margin-top:10px"><button class="btn g s" data-act="water" data-v="250">+ Glass (250 ml)</button><button class="btn g s" data-act="water" data-v="500">+ Bottle (500 ml)</button>${ml?'<button class="lk" data-act="water" data-v="-250">− 250 ml</button>':''}</div></article>`}
+function lessonToday(){const read=new Set(S.lread||[]);const n=LESSONS.length;const st=Math.floor(dt(today()).getTime()/dayMs)%n;for(let i=0;i<n;i++){const L=LESSONS[(st+i)%n];if(!read.has(L[0]))return L}return LESSONS[st]}
+function lessonCard(){if(cur!==today()||S.lhide===today())return'';const L=lessonToday();
+ return`<article class="card"><div class="row sp"><span class="pill">Today's tip · ${esc(L[1])}</span><button class="lk" data-act="lread" data-id="${L[0]}">Got it</button></div><h3 style="margin-top:8px">${esc(L[2])}</h3><p style="margin-top:4px">${esc(L[3])}</p></article>`}
+function lessonsLib(){const read=new Set(S.lread||[]);return`<details class="card"><summary class="row sp"><h2>Lessons</h2><span class="pill">${read.size}/${LESSONS.length} read</span></summary>${LESSONS.map(L=>`<details class="ex" style="display:block"><summary><b style="font-weight:600">${read.has(L[0])?'✓ ':''}${esc(L[2])}</b><br><span class="mute">${esc(L[1])}</span></summary><p style="margin-top:6px">${esc(L[3])}</p></details>`).join('')}</details>`}
+function avgBw(from,to){const v=S.bw.filter(b=>b.d>=from&&b.d<=to).map(b=>+b.w);return v.length?{a:v.reduce((x,y)=>x+y,0)/v.length,n:v.length}:{a:0,n:0}}
+function checkinCalc(){const t=today(),w1=avgBw(addD(t,-6),t),w0=avgBw(addD(t,-13),addD(t,-7));const goal=goalOn(t);
+ const days=[];for(let i=0;i<14;i++){const d=addD(t,-i);if(dayList(d).length)days.push(d)}
+ const need=[];if(w1.n<3)need.push(`weigh in ${3-w1.n} more time${3-w1.n===1?'':'s'} this week`);if(w0.n<3)need.push('have at least 3 weigh-ins in the week before (it starts working from your second week)');if(days.length<8)need.push(`log food on ${8-days.length} more day${8-days.length===1?'':'s'}`);
+ if(need.length)return{ok:false,need,goal};
+ const intake=days.reduce((a,d)=>a+dayKcal(d),0)/days.length,rate=w1.a-w0.a,tdee=intake-rate*7700/7;
+ const P=S.prof,rl=RATES[P.goal]||RATES.recomp,rt=rl.find(x=>x[0]===P.rate)||rl[Math.min(1,rl.length-1)],tgt=rt[3]/100*w1.a;
+ const R=suggest({...P,w:w1.a}),floor=Math.max(P.sex==='f'?1200:1500,Math.round(R.bmr/10)*10);
+ const ideal=Math.max(floor,Math.round((tdee+tgt*7700/7)/10)*10);let ch=Math.round(Math.max(-250,Math.min(250,ideal-goal))/10)*10,note='';
+ const ph=cycleInfo(t);if(ph&&(ph.key==='luteal'||ph.key==='late')&&ch<0){note='You’re in the second half of your cycle, when water retention can hide fat loss, so your limit is held this week.';ch=0}
+ if(Math.abs(ch)<50)ch=0;
+ return{ok:true,goal,rate,tgt,intake:Math.round(intake),tdee:Math.round(tdee),to:goal+ch,ch,note,days:days.length}}
+function checkDue(){if(S.ckLater===today())return false;const last=S.lastCheck||'';return!last||addD(last,7)<=today()}
+function checkCard(){if(cur!==today()||!checkDue())return'';const C=checkinCalc();
+ if(!C.ok)return`<article class="card"><div class="row sp"><h2>Weekly check-in</h2><button class="lk" data-act="ckskip">Later</button></div><p class="mute" style="margin-top:4px">Each week your limit is tuned to your real results. To run it: ${esc(C.need.join('; '))}.</p></article>`;
+ return`<article class="card" style="border-color:var(--blue)"><h2>Weekly check-in</h2>
+ <p style="margin-top:6px">You ${Math.abs(C.rate)<.05?'held your weight':(C.rate<0?'lost ':'gained ')+Math.abs(C.rate).toFixed(2)+' kg'} this week${Math.abs(C.tgt)>.01?` (target: ${C.tgt<0?'lose':'gain'} ${Math.abs(C.tgt).toFixed(2)} kg)`:''}. You ate about ${k0(C.intake)} kcal a day, so your real burn looks like about <b>${k0(C.tdee)} kcal</b>.</p>
+ ${C.note?`<p class="tip">${esc(C.note)}</p>`:''}
+ <p style="margin-top:8px">${C.ch?`Suggested limit: <b>${k0(C.to)} kcal</b> (${C.ch>0?'+':'−'}${Math.abs(C.ch)}).`:`You're on track. Keep <b>${k0(C.goal)} kcal</b>.`}</p>
+ <div class="row" style="margin-top:10px">${C.ch?`<button class="btn s" data-act="ckapply">Update to ${k0(C.to)}</button><button class="btn g s" data-act="ckkeep">Keep ${k0(C.goal)}</button>`:'<button class="btn s" data-act="ckkeep">Got it</button>'}</div></article>`}
+function recordCheck(C,applied){S.checks=(S.checks||[]).concat([{d:today(),from:C.goal,to:applied?C.to:C.goal,rate:+C.rate.toFixed(2),tdee:C.tdee}]).slice(-52);S.lastCheck=today();if(applied)setGoal(C.to);else saveCore()}
+function autoCheck(){if(VIEW||!S.autoCheck||!checkDue())return;const C=checkinCalc();if(!C.ok)return;recordCheck(C,!!C.ch);setTimeout(()=>toast(C.ch?`Weekly check-in: limit updated to ${k0(C.to)} kcal`:'Weekly check-in: on track, limit unchanged'),700)}
+function cycleInfo(d){const C=S&&S.cycle;if(!C||!C.on||!(C.starts||[]).length)return null;const st=[...C.starts].sort();let last=null;for(const x of st)if(x<=d)last=x;if(!last)return null;
+ const gaps=[];for(let i=1;i<st.length;i++){const g=Math.round((dt(st[i])-dt(st[i-1]))/dayMs);if(g>=18&&g<=45)gaps.push(g)}const g6=gaps.slice(-6);const len=g6.length?Math.round(g6.reduce((a,b)=>a+b,0)/g6.length):(num(C.len)||28);
+ const day=Math.round((dt(d)-dt(last))/dayMs)+1,ov=len-14;let key,name;
+ if(day<=5){key='men';name='Period'}else if(day<ov-1){key='fol';name='Follicular phase'}else if(day<=ov+1){key='ovu';name='Around ovulation'}else if(day<=len){key='luteal';name='Luteal phase'}else{key='late';name='Period may be due'}
+ return{day,len,key,name,next:addD(last,len)}}
+const CYTIPS={men:['Energy can dip for a day or two. Train if you feel up to it; a lighter session is fine.','Iron-rich foods such as red meat, beans and spinach help replace losses.'],fol:['Energy and recovery often feel best now: a good time to push for personal bests.','Appetite is often lower; protein first keeps you on track.'],ovu:['Many people feel strong around now. Warm up well.','Your usual targets apply.'],luteal:['Appetite and cravings can rise, and you may burn slightly more. Planning a little extra (about 100–200 kcal) can make your limit easier to stick to.','Water retention can push the scale up 1–2 kg. It isn’t fat and usually drops once your period starts.'],late:['Your period may be due. If it has started, log it below.','Scale weight is often highest around now; judge progress next week instead.']};
+function cycleCard(){const C=S.cycle;if(!C||!C.on)return'';const I=cycleInfo(cur);
+ const form=`<div class="row" style="margin-top:8px;flex-wrap:nowrap"><input type="date" id="cyd" value="${cur}" max="${today()}" aria-label="Period start date" style="max-width:190px"><button class="btn ${I?'g':''} s" data-act="cylog">${I?'Period started':'Save'}</button></div>`;
+ if(!I)return`<article class="card"><h2>Cycle</h2><p class="mute" style="margin-top:4px">Log the first day of your last period to see your phase and tips.</p>${form}</article>`;
+ return`<article class="card"><div class="row sp"><h2>Cycle</h2><span class="pill">Day ${I.day} · ${esc(I.name)}</span></div><ul class="cues">${(CYTIPS[I.key]||[]).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+ <p class="mute" style="margin-top:6px">Next period expected around ${fmtD(I.next)} (${I.len}-day cycle).</p>${form}</article>`}
+function copySheet(){const m=SH.m,def=cur<today()?today():addD(cur,1);
+ return`<p class="mute">${m==='*'?'Copy everything logged on '+esc(fmtLong(cur)):'Copy '+esc(mealName(m))+' from '+esc(fmtLong(cur))}</p>
+ <form id="copyf"><label class="f">To day<input type="date" name="d" value="${def}"></label>${m==='*'?'':`<label class="f">Into meal<select name="m">${mealList().map(([k,l])=>`<option value="${k}" ${k===m?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`}
+ <button class="btn w" type="submit">Copy</button></form>`}
+function mealsCard(){const L=mealList();return`<div class="card"><h2>Meals</h2><p class="mute" style="margin-top:4px">Rename, reorder or add meals, like a pre-workout snack.</p>
+ ${L.map(([k,l],i)=>`<div class="row" style="margin-top:8px;flex-wrap:nowrap"><input data-mealname="${i}" value="${esc(l)}" aria-label="Meal name"><button class="btn g s" data-act="mealup" data-i="${i}" ${i?'':'disabled'} aria-label="Move ${esc(l)} up">↑</button><button class="btn g s" data-act="mealdel" data-i="${i}" ${L.length>1?'':'disabled'} aria-label="Remove ${esc(l)}">✕</button></div>`).join('')}
+ <button class="btn g s" style="margin-top:10px" data-act="mealadd" ${L.length>=8?'disabled':''}>+ Add a meal</button>
+ <p class="mute" style="margin-top:6px">Removing a meal keeps anything already logged in it; it shows under Other.</p></div>`}
+function prefsCard(){const seg2=(name,opts,val)=>`<div class="seg">${opts.map(([v,l])=>`<label><input type="radio" name="${name}" value="${v}" ${String(val)===String(v)?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
+ return`<div class="card" id="prefs"><h2>Preferences</h2>
+ <label class="row" style="margin-top:12px;gap:10px;flex-wrap:nowrap"><input type="checkbox" id="autock" ${S.autoCheck?'checked':''}><span>Apply the weekly check-in automatically<br><span class="mute">Off: you'll be asked each week before your limit changes.</span></span></label>
+ <label class="f">Daily water goal (litres)<input id="wgoal" inputmode="decimal" value="${+((num(S.waterGoal)||2000)/1000).toFixed(2)}" style="max-width:140px"></label>
+ <div class="q"><p>Weeks start on</p>${seg2('wstart',[['mon','Monday'],['sun','Sunday']],S.wstart||'mon')}</div>
+ <label class="row" style="margin-top:14px;gap:10px;flex-wrap:nowrap"><input type="checkbox" id="cyon" ${S.cycle&&S.cycle.on?'checked':''}><span>Track my menstrual cycle<br><span class="mute">Shows your phase with training and nutrition tips, and allows for water retention in check-ins.</span></span></label>
+ ${S.cycle&&S.cycle.on?`<label class="f">Usual cycle length (days)<input id="cylen" inputmode="numeric" value="${esc(S.cycle.len||28)}" style="max-width:140px"></label>`:''}</div>`}
 
 /* ---------- Charts ---------- */
 const chartRO=new ResizeObserver(es=>es.forEach(en=>en.target._draw&&en.target._draw()));
@@ -720,7 +826,7 @@ function render(){if(!ME)return;applyTheme();const h=location.hash.slice(1);tab=
 let SH=null,SAMPLE=null,SAMPLE_IMG=false;
 function openSheet(o){SH=o;renderSheet();$('#sheet').classList.add('on');$('#shade').classList.add('on');document.body.style.overflow='hidden'}
 function closeSheet(){stopLive();SH=null;$('#sheet').classList.remove('on');$('#shade').classList.remove('on');document.body.style.overflow=''}
-const mealSeg=m=>`<div class="seg">${MEALS.map(([k,l])=>`<label><input type="radio" name="meal" value="${k}" ${k===m?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
+const mealSeg=m=>`<div class="seg">${mealList().map(([k,l])=>`<label><input type="radio" name="meal" value="${k}" ${k===m?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
 function foodForm(v,mode){v=v||{};return`<form id="mf">
  <label class="f">Food name<input name="n" required value="${esc(v.n)}" placeholder="e.g. Greek yoghurt"></label>
  <div class="g2"><label class="f">Serving name<input name="u" value="${esc(v.u||'1 serving')}" placeholder="e.g. 1 pot"></label><label class="f">Serving weight g/ml<input name="sg" inputmode="decimal" value="${esc(v.sg||'')}" placeholder="optional, e.g. 150"></label></div>
@@ -772,6 +878,7 @@ function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()
   else if(SH.tab==='describe')h+=describePane();
   else h+=foodForm(SH.pre,'add');}
  else if(SH.mode==='portion')h=top(esc(SH.food.n))+portionSheet();
+ else if(SH.mode==='copy')h=top('Copy food')+copySheet();
  else if(SH.mode==='wk'){const w=SH.w;const kgv=weightOn(cur);
   h=top(SH.id?'Edit workout':'Add workout')+`<form id="wkf"><label class="f">Activity<select name="t" id="wkt">${ACTS.map(a=>`<option value="${a[0]}" ${a[0]===w.t?'selected':''}>${a[1]}</option>`).join('')}</select></label>
   <label class="f">Duration (minutes)<input name="min" id="wkmin" inputmode="numeric" value="${esc(w.min)}"></label>
@@ -903,9 +1010,9 @@ function shareFood(f){if(!f.bc||VIEW)return;API('/food',{method:'POST',body:{bc:
 let dirty=new Set(),writing=false,syncState='local',flushT=null;
 function setSync(s){syncState=s;const el=$('#sync');if(el)el.outerHTML=syncLine()}
 function markDirty(k){if(!ME||VIEW)return;dirty.add(k);clearTimeout(flushT);flushT=setTimeout(flush,900)}
-const docOf=k=>k==='core'?{u:S.u,s:JSON.parse(JSON.stringify(S))}:{u:LOG[k.slice(4)]?.u||0,hu:LOG[k.slice(4)]?.hu||0,days:LOG[k.slice(4)]?.days||{},act:LOG[k.slice(4)]?.act||{}};
+const docOf=k=>k==='core'?{u:S.u,s:JSON.parse(JSON.stringify(S))}:{u:LOG[k.slice(4)]?.u||0,hu:LOG[k.slice(4)]?.hu||0,days:LOG[k.slice(4)]?.days||{},act:LOG[k.slice(4)]?.act||{},water:LOG[k.slice(4)]?.water||{}};
 function takeDoc(k,v){if(!v)return false;if(k==='core'){if((v.u||0)>(S.u||0)&&v.s){const keepDraft=S.draft;S=v.s;norm();if(!S.draft)S.draft=keepDraft;return true}}
- else if(k.startsWith('log-')){const ym=k.slice(4);if((v.u||0)>(LOG[ym]?.u||0)){LOG[ym]={u:v.u,hu:v.hu||0,days:v.days||{},act:v.act||{}};return true}
+ else if(k.startsWith('log-')){const ym=k.slice(4);if((v.u||0)>(LOG[ym]?.u||0)){LOG[ym]={u:v.u,hu:v.hu||0,days:v.days||{},act:v.act||{},water:v.water||{}};return true}
   if((v.hu||0)>(LOG[ym]?.hu||0)){const L=LOG[ym]=LOG[ym]||{u:0,days:{}};L.act=L.act||{};for(const[d,c]of Object.entries(v.act||{})){if(!c||!c.hu)continue;const mine=L.act[d]||{};if((mine.hu||0)>=c.hu)continue;
    L.act[d]={...mine,st:c.st,ae:c.ae,hs:c.hs,ha:c.ha,hu:c.hu,src:c.src,w:(mine.w||[]).filter(w=>!w.h).concat((c.w||[]).filter(w=>w.h))}}L.hu=v.hu;return true}}return false}
 async function flush(){if(!ME||VIEW||writing||!dirty.size)return;writing=true;setSync('saving');let failed=false,changed=false;
@@ -1051,6 +1158,16 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   if(save)saveCore();closeSheet();render();toast(`Added ${ids.length} item${ids.length===1?'':'s'} · ${k0(tot)} kcal`,()=>setDay(d,dayList(d).filter(x=>!ids.includes(x.id))))}
  else if(a==='hmode'){hMode=b.dataset.m;render()}
  else if(a==='openday'){cur=b.dataset.d;location.hash='diary'}
+ else if(a==='water'){setWater(cur,waterOn(cur)+num(b.dataset.v));render()}
+ else if(a==='lread'){S.lread=[...new Set((S.lread||[]).concat([b.dataset.id]))];S.lhide=today();saveCore();render()}
+ else if(a==='ckapply'){const C=checkinCalc();if(C.ok){recordCheck(C,true);toast('Limit updated to '+k0(C.to)+' kcal')}render()}
+ else if(a==='ckkeep'){const C=checkinCalc();if(C.ok)recordCheck(C,false);render()}
+ else if(a==='ckskip'){S.ckLater=today();saveCore();render()}
+ else if(a==='cylog'){const d=($('#cyd')||{}).value||today();if(d>today()){toast('Pick today or an earlier date');return}S.cycle={...(S.cycle||{on:true}),starts:[...new Set(((S.cycle||{}).starts||[]).concat([d]))].sort()};saveCore();toast('Saved');render()}
+ else if(a==='copymeal')openSheet({mode:'copy',m:b.dataset.m});
+ else if(a==='mealup'){const L=myMeals();const i0=+b.dataset.i;if(i0>0){[L[i0-1],L[i0]]=[L[i0],L[i0-1]];S.meals=L;saveCore();render()}}
+ else if(a==='mealdel'){const L=myMeals();if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Sure?';return}L.splice(+b.dataset.i,1);S.meals=L;saveCore();render()}
+ else if(a==='mealadd'){const L=myMeals();L.push(['m'+rid().slice(-5),'Meal '+(L.length+1)]);S.meals=L;saveCore();render()}
  else if(a==='pickact'){WACT=+b.dataset.k;render();window.scrollTo(0,0)}
  else if(a==='logact'){const x=(S.aplan||[])[+b.dataset.k];if(!x)return;cur=today();openSheet({mode:'wk',w:{t:x.t,min:x.min,i:x.i}})}
  else if(a==='pickday'){if(WACT!=null){WACT=null;const d0=+b.dataset.d;if(S.draft&&S.draft.day===d0){render();return}}const d=+b.dataset.d;if(D&&D.day===d)return;S.draft=newDraft(d);saveCore();render()}
@@ -1100,6 +1217,12 @@ document.addEventListener('input',ev=>{const t=ev.target;
  else if(t.id==='ps'&&SH){const v=num(t.value);if(v>0){SH.s=v;updPortion()}}});
 document.addEventListener('change',async ev=>{const t=ev.target;
  if(t.id==='progex'){progEx=t.value;render()}
+ else if(t.dataset&&t.dataset.mealname!=null){const L=myMeals();const v=t.value.trim().slice(0,30);if(v){L[+t.dataset.mealname][1]=v;S.meals=L;saveCore()}}
+ else if(t.id==='autock'){S.autoCheck=t.checked;saveCore()}
+ else if(t.id==='wgoal'){const v=num(t.value);if(v>=.5&&v<=8){S.waterGoal=Math.round(v*1000);saveCore()}}
+ else if(t.name==='wstart'&&t.closest('#prefs')){S.wstart=t.value;saveCore()}
+ else if(t.id==='cyon'){S.cycle={...(S.cycle||{starts:[],len:28}),on:t.checked};saveCore();render()}
+ else if(t.id==='cylen'){const v=Math.round(num(t.value));if(v>=18&&v<=45){S.cycle={...S.cycle,len:v};saveCore()}}
  else if(t.form&&t.form.id==='mf'&&t.name==='sg'&&BASE&&!(BASE.sg>0))setBase();
  else if(t.id==='bcfile'&&t.files[0]){SH.scan={msg:'Reading barcode…'};renderSheet();
   try{const code=await decode(t.files[0]);if(code)findCode(code);else{SH.scan={msg:'No barcode found in that photo. Try again closer and in focus, or type the number.'};renderSheet()}}
@@ -1126,6 +1249,8 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   const w={id:SH.id||rid(),t:o.t,min,i,k:wkKcal(o.t,min,i,weightOn(cur))};const A={...actOf(cur)};A.w=(A.w||[]).filter(x=>x.id!==w.id).concat([w]);setAct(cur,A);closeSheet();render();toast(`${(actBy[w.t]||actBy.other)[1]} · ${k0(w.k)} kcal`)}
  else if(f.id==='hf'){let st=num(o.st),ae=num(o.ae);const ps=String(o.paste||'');if(ps){const m1=ps.match(/steps?[^\d]*([\d,]+)/i),m2=ps.match(/active[^\d]*([\d,.]+)/i);if(m1)st=num(m1[1].replace(/,/g,''));if(m2)ae=num(m2[1].replace(/,/g,''))}
   const A={...actOf(cur),st:Math.round(st)||0,ae:Math.round(ae)||0};setAct(cur,A);closeSheet();render();toast('Activity saved')}
+ else if(f.id==='copyf'){const d=o.d;if(!/^\d{4}-\d{2}-\d{2}$/.test(d||'')){toast('Pick a day');return}const ML=new Set(mealList().map(x=>x[0]));const src=SH.m==='*'?dayList(cur):SH.m==='_o'?dayList(cur).filter(e=>!ML.has(e.m)):dayList(cur).filter(e=>e.m===SH.m);
+  const add=src.map(e=>({...e,id:rid(),m:SH.m==='*'?e.m:o.m}));setDay(d,dayList(d).concat(add));closeSheet();render();toast(`Copied ${add.length} item${add.length===1?'':'s'} to ${fmtLong(d)}`,()=>setDay(d,dayList(d).filter(x=>!add.some(y=>y.id===x.id))));return}
  else if(f.id==='bcf'){if(String(o.code||'').replace(/\D/g,'').length<6){toast('Enter the full barcode number');return}findCode(o.code)}
  else if(f.id==='statf'){Object.assign(S.prof,{goal:o.goal||S.prof.goal,sex:o.sex||S.prof.sex,age:num(o.age)||30,h:num(o.h)||175,w:num(o.w)||75});saveCore();render()}
  else if(f.id==='quiz'){Object.assign(S.prof,{goal:o.goal,exp:o.exp,days:+o.days,eq:o.eq,prio:o.prio,acts:new FormData(f).getAll('acts'),adays:num(o.adays)});S.aplan=genActs(S.prof);WACT=null;S.plan=gen(S.prof);S.next=0;S.draft=null;S.wcustom=true;saveCore();toast('Plan built');window.scrollTo(0,0);render()}
