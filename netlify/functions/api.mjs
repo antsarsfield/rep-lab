@@ -190,7 +190,11 @@ function cleanJSON(text, kind) {
   if (kind === "label") return o.error || Number.isFinite(+o.kcal) ? JSON.stringify(o) : null;
   return JSON.stringify(o);
 }
-async function viaGemini(prompt, image, maxTokens, kind) {
+// Netlify stops a function at 30 s, so every AI call works to a shared deadline and gives up in time
+// to send a proper error (or try the other provider) instead of a 502.
+const AI_BUDGET_MS = 24_000;
+const left = (deadline) => deadline - Date.now();
+async function viaGemini(prompt, image, maxTokens, kind, deadline) {
   gemini = gemini || new GoogleGenAI({}); // reads GEMINI_API_KEY (your own key) or Netlify AI Gateway's injected one
   const parts = [{ text: prompt }];
   if (image) parts.push({ inlineData: { mimeType: "image/jpeg", data: image } });
@@ -198,7 +202,15 @@ async function viaGemini(prompt, image, maxTokens, kind) {
   for (const model of list(process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-flash-latest")) {
     try {
       // generous output limit: newer Gemini models "think" first and that counts towards it
-      const r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { responseMimeType: "application/json", maxOutputTokens: Math.max(4096, maxTokens), temperature: 0.2 } });
+      const ms = Math.min(left(deadline) - 1500, 16_000);
+      if (ms < 3000) { last = last || new Error("Out of time"); break; }
+      const t0 = Date.now();
+      const base = { responseMimeType: "application/json", maxOutputTokens: Math.max(4096, maxTokens), temperature: 0.2, abortSignal: AbortSignal.timeout(ms), httpOptions: { timeout: ms } };
+      let r;
+      // keep "thinking" short: food estimates don't need it and it is what made replies slow
+      try { r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { ...base, thinkingConfig: { thinkingBudget: 256 } } }); }
+      catch (e) { if ((e && (e.status || e.code)) !== 400 || left(deadline) < 4000) throw e; r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { ...base, abortSignal: AbortSignal.timeout(Math.min(ms, left(deadline) - 1500)) } }); }
+      console.log("Gemini", model, "answered in", Date.now() - t0, "ms");
       const t = typeof r.text === "function" ? r.text() : r.text;
       const ok = cleanJSON(t, kind);
       if (ok) return ok;
@@ -207,13 +219,15 @@ async function viaGemini(prompt, image, maxTokens, kind) {
   }
   throw last || new Error("Gemini returned nothing");
 }
-async function viaClaude(prompt, image, maxTokens, kind) {
+async function viaClaude(prompt, image, maxTokens, kind, deadline) {
   anthropic = anthropic || new Anthropic(); // Netlify AI Gateway injects ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL
   const content = image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt }] : prompt;
   let last;
   for (const model of list(process.env.CLAUDE_MODEL, "claude-haiku-5-5", "claude-sonnet-5-5")) {
     try {
-      const msg = await anthropic.messages.create({ model, max_tokens: Math.max(1500, maxTokens), messages: [{ role: "user", content }] });
+      const ms = left(deadline) - 1500;
+      if (ms < 3000) { last = last || new Error("Out of time"); break; }
+      const msg = await anthropic.messages.create({ model, max_tokens: Math.max(1500, maxTokens), messages: [{ role: "user", content }] }, { timeout: ms, maxRetries: 0 });
       const ok = cleanJSON((msg.content || []).map((c) => c.text || "").join(""), kind);
       if (ok) return ok;
       last = new Error(`Claude ${model} gave an incomplete answer`);
@@ -223,12 +237,16 @@ async function viaClaude(prompt, image, maxTokens, kind) {
 }
 async function callAI(prompt, image, maxTokens, kind) {
   const order = (process.env.AI_PROVIDER || "gemini") === "claude" ? ["claude", "gemini"] : ["gemini", "claude"];
+  const deadline = Date.now() + AI_BUDGET_MS;
   let last;
   for (const p of order) {
     if (p === "gemini" && !hasGemini()) continue;
     if (p === "claude" && !hasClaude()) continue;
-    try { return { text: await (p === "gemini" ? viaGemini : viaClaude)(prompt, image, maxTokens, kind), provider: p }; }
+    try { return { text: await (p === "gemini" ? viaGemini : viaClaude)(prompt, image, maxTokens, kind, deadline), provider: p }; }
     catch (e) { last = e; console.error("AI error", p, e && (e.status || e.code), e && e.message && e.message.slice(0, 200)); if (process.env.AI_FALLBACK === "off") break; }
+  }
+  if (last && (last.name === "AbortError" || last.name === "TimeoutError" || /out of time|timed? ?out|abort/i.test(last.message || ""))) {
+    const e = new Error("The AI took too long to answer. Try again, or describe it more simply."); e.status = 504; throw e;
   }
   throw last || new Error("No AI provider configured");
 }
@@ -273,7 +291,10 @@ async function askClaude(u, b) {
     if (b.kind === "photo" && !(JSON.parse(r.text).items || []).length) return json({ text: r.text });
     if (cacheKey) await aiCache().setJSON(cacheKey, { text: r.text, at: Date.now(), by: r.provider });
     return json({ text: r.text });
-  } catch { return fail(502, "The AI service didn't answer. Try again in a moment."); }
+  } catch (e) {
+    u.aiCount = Math.max(0, u.aiCount - 1); await putUser(u).catch(() => {}); // a failed try doesn't use up the daily limit
+    return e && e.status === 504 ? fail(504, e.message) : fail(502, "The AI service didn't answer. Try again in a moment.");
+  }
 }
 
 /* ---------- Health sync (iPhone Shortcut, Health Auto Export, Android HC Webhook) ---------- */
