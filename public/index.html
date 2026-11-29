@@ -749,6 +749,7 @@ function vMore(){
  const T=themeNow();
  return band(`<p class="lbl">Settings, limit, Health sync and account</p><h1>More</h1>`)+`<div class="wrap">
  ${installCard()}
+ ${remCard()}
  ${prefsCard()}
  ${mealsCard()}
  ${lessonsLib()}
@@ -857,6 +858,31 @@ function mealsCard(){const L=mealList();return`<div class="card"><h2>Meals</h2><
  ${L.map(([k,l],i)=>`<div class="row" style="margin-top:8px;flex-wrap:nowrap"><input data-mealname="${i}" value="${esc(l)}" aria-label="Meal name"><button class="btn g s" data-act="mealup" data-i="${i}" ${i?'':'disabled'} aria-label="Move ${esc(l)} up">↑</button><button class="btn g s" data-act="mealdel" data-i="${i}" ${L.length>1?'':'disabled'} aria-label="Remove ${esc(l)}">✕</button></div>`).join('')}
  <button class="btn g s" style="margin-top:10px" data-act="mealadd" ${L.length>=8?'disabled':''}>+ Add a meal</button>
  <p class="mute" style="margin-top:6px">Removing a meal keeps anything already logged in it; it shows under Other.</p></div>`}
+
+/* ---------- Reminders (web push) ---------- */
+const PUSH_OK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const REMS=[['log','Log my food','20:00'],['weigh','Weigh-in','07:30'],['workout','Workout','17:30'],['checkin','Weekly check-in','09:00']];
+const WDN=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+let PUSHST=null;
+async function pushState(){if(!PUSH_OK())return{ok:false};const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();return{ok:true,on:!!sub&&Notification.permission==='granted',perm:Notification.permission}}
+function remCard(){if(VIEW)return'';const R=S.rem||{},days=S.remDays||[];const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+ if(!PUSH_OK())return`<div class="card"><h3>Reminders</h3><p class="mute">${ios&&!STANDALONE()?'On iPhone, reminders work once Rep Lab is on your Home Screen. Add it (see “Install the app”), open it from the icon, then come back here.':'This browser can’t show notifications. Try Chrome, Edge or Safari, or install the app.'}</p></div>`;
+ if(!PUSHST){pushState().then(x=>{PUSHST=x;render()}).catch(()=>{});return`<div class="card"><h3>Reminders</h3><p class="mute">Checking…</p></div>`}
+ if(PUSHST.perm==='denied')return`<div class="card"><h3>Reminders</h3><p class="mute">Notifications are blocked for this site. Allow them in your browser or phone settings, then reload.</p></div>`;
+ return`<div class="card"><div class="row sp"><div><h3>Reminders</h3><p class="mute">${PUSHST.on?'On for this device':'Get a nudge to log food, weigh in, train and drink water.'}</p></div>${PUSHST.on?'<button class="lk" data-act="pushoff">Turn off</button>':''}</div>
+ ${PUSHST.on?`<form id="remf">${REMS.map(([k,l,def])=>`<div class="row sp" style="flex-wrap:nowrap;margin-top:8px"><label class="row" style="gap:8px;flex:1"><input type="checkbox" name="on_${k}" ${R[k]?'checked':''}> ${l}</label><input type="time" name="t_${k}" value="${esc(R[k]||def)}" aria-label="${l} time" style="width:120px"></div>`).join('')}
+ <label class="row" style="gap:8px;margin-top:8px"><input type="checkbox" name="water" ${R.water?'checked':''}> Water, every 2 hours (9am–7pm)</label>
+ <p class="lbl" style="margin-top:12px">Workout reminder days</p><div class="seg">${WDN.map(d=>`<label><input type="checkbox" name="days" value="${d}" ${days.includes(d)?'checked':''}><span>${d}</span></label>`).join('')}</div><p class="mute" style="margin-top:4px">None ticked means every day. Check-ins are sent on ${S.wstart==='sun'?'Sun':'Mon'}days. Food reminders skip days you’ve already logged 3+ items.</p>
+ <div class="row" style="margin-top:12px"><button class="btn s" type="submit">Save reminders</button><button class="btn g s" type="button" data-act="pushtest">Send a test</button></div></form>`
+ :`<button class="btn w" data-act="pushon">Turn on reminders</button>`}</div>`}
+function urlB64(k){const p='='.repeat((4-k.length%4)%4);const b=atob((k+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))}
+function remBody(){return{rem:S.rem||{},days:S.remDays||[],ckDay:S.wstart==='sun'?'Sun':'Mon',tz:Intl.DateTimeFormat().resolvedOptions().timeZone}}
+async function pushOn(){try{const perm=await Notification.requestPermission();if(perm!=='granted'){PUSHST={ok:true,on:false,perm};render();toast('Notifications weren’t allowed');return}
+ const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;const {key}=await API('/push/key');
+ const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64(key)});
+ if(!S.rem||!Object.keys(S.rem).length){S.rem={log:'20:00',weigh:'07:30'};saveCore()}
+ await API('/push/sub',{method:'POST',body:{sub:sub.toJSON(),...remBody()}});PUSHST={ok:true,on:true,perm};render();toast('Reminders on')}catch(e){toast(e.message||'Couldn’t turn on reminders')}}
+async function pushOff(){try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub){await API('/push/sub',{method:'DELETE',body:{sub:sub.toJSON()}}).catch(()=>{});await sub.unsubscribe()}PUSHST=null;render();toast('Reminders off for this device')}catch(e){toast(e.message)}}
 function prefsCard(){const seg2=(name,opts,val)=>`<div class="seg">${opts.map(([v,l])=>`<label><input type="radio" name="${name}" value="${v}" ${String(val)===String(v)?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
  return`<div class="card" id="prefs"><h2>Preferences</h2>
  <label class="row" style="margin-top:12px;gap:10px;flex-wrap:nowrap"><input type="checkbox" id="autock" ${S.autoCheck?'checked':''}><span>Apply the weekly check-in automatically<br><span class="mute">Off: you'll be asked each week before your limit changes.</span></span></label>
@@ -1266,6 +1292,9 @@ function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.creat
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,i=+b.dataset.i,j=+b.dataset.j;
  if(VIEW&&!VIEW_OK.has(a)){ev.preventDefault();toast('Read only while viewing '+VIEW);return}
  if(a==='exitview'){exitView();return}
+ if(a==='pushon'){pushOn();return}
+ if(a==='pushoff'){pushOff();return}
+ if(a==='pushtest'){API('/push/test',{method:'POST'}).then(()=>toast('Test sent. It may take a few seconds.')).catch(e=>toast(e.message));return}
  if(a==='install'){if(INSTALL){INSTALL.prompt();INSTALL.userChoice.finally(()=>{INSTALL=null;render()})}return}
  if(a==='hcnew'){if(HC&&HC.has&&!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again: the old link stops working';return}API('/health-code',{method:'POST'}).then(r=>{HC={has:true,last:0,url:r.url};render();toast('Sync link ready. Copy it now')}).catch(e=>toast(e.message));return}
  if(a==='hcoff'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to turn off';return}API('/health-code',{method:'DELETE'}).then(()=>{HC={has:false};render();toast('Health sync turned off')}).catch(e=>toast(e.message));return}
@@ -1458,6 +1487,8 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
  else if(f.id==='hf'){let st=num(o.st),ae=num(o.ae);const ps=String(o.paste||'');if(ps){const m1=ps.match(/steps?[^\d]*([\d,]+)/i),m2=ps.match(/active[^\d]*([\d,.]+)/i);if(m1)st=num(m1[1].replace(/,/g,''));if(m2)ae=num(m2[1].replace(/,/g,''))}
   const A={...actOf(cur),st:Math.round(st)||0,ae:Math.round(ae)||0};setAct(cur,A);closeSheet();render();toast('Activity saved')}
  else if(f.id==='recmf'){if(!(o.n||'').trim()||!(num(o.k)>=0)){toast('Enter a name and calories');return}SH.r.ing.push({n:o.n.trim().slice(0,80),u:(o.u||'1 portion').trim().slice(0,40)||'1 portion',q:1,k0:Math.round(num(o.k)),p0:+num(o.p).toFixed(1),c0:+num(o.c).toFixed(1),f0:+num(o.f).toFixed(1)});SH.sub='';renderSheet();return}
+ else if(f.id==='remf'){const fd=new FormData(f),R={};for(const[k]of REMS)if(fd.get('on_'+k))R[k]=fd.get('t_'+k)||'';if(fd.get('water'))R.water=true;S.rem=R;S.remDays=fd.getAll('days');saveCore();
+  try{await API('/push/sub',{method:'POST',body:remBody()});toast('Reminders saved')}catch(e){toast(e.message)}return}
  else if(f.id==='itemf'){const it=S.plan[SH.d].items[SH.i];const n=(v,a,b2)=>Math.min(b2,Math.max(a,Math.round(num(v))));it.sets=n(o.sets,1,10);it.rest=n(o.rest,15,600);it.lo=n(o.lo,1,50);it.hi=Math.max(it.lo,n(o.hi,1,60));if(S.draft&&S.draft.day===SH.d)S.draft=newDraft(SH.d);saveCore();closeSheet();render();toast('Saved');return}
  else if(f.id==='measf'){const m={d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||'')&&o.d<=today()?o.d:today()};let any=false;for(const[k]of MEAS){const v=num(o[k]);if(v>0&&v<400){m[k]=+v.toFixed(1);any=true}}if(!any){toast('Enter at least one measurement');return}
   S.meas=(S.meas||[]).filter(x=>x.d!==m.d).concat([m]);if(m.bf)S.prof.bf=m.bf;saveCore();toast('Measurements saved');render();return}

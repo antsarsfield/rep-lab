@@ -8,6 +8,7 @@
 //   ANTHROPIC_API_KEY  enables "photo the nutrition label" and "describe a food" estimates
 //   AI_MODEL           Claude model for those features (default claude-haiku-5-5)
 //   OFF_CONTACT        email shown to Open Food Facts in the User-Agent header
+import { getVapid, pushStore, pushUser, validSub } from "../lib/push.mjs";
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
@@ -428,6 +429,34 @@ export default async (req) => {
         const code = crypto.randomBytes(18).toString("base64url");
         u.hsc = codeHash(code); await users().setJSON("hc:" + u.hsc, { u: u.username }); await putUser(u);
         return json({ code, url: `${url.origin}/api/health?code=${code}` });
+      }
+    }
+    if (parts[0] === "push") {
+      if (parts[1] === "key" && m === "GET") return json({ key: (await getVapid()).pub });
+      const rec = (await pushStore().get(u.username, { type: "json" })) || { subs: [], rem: {} };
+      if (parts[1] === "sub" && m === "GET") return json({ rem: rec.rem || {}, days: rec.days || [], devices: (rec.subs || []).length });
+      if (parts[1] === "sub" && (m === "POST" || m === "DELETE")) {
+        const b = await readBody(req, 20_000) || {};
+        const ep = b.sub && b.sub.endpoint;
+        rec.subs = (rec.subs || []).filter((s) => s.endpoint !== ep);
+        if (m === "POST") {
+          if (b.sub) { if (!validSub(b.sub)) return fail(400, "Bad subscription"); rec.subs.push({ endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } }); rec.subs = rec.subs.slice(-5); }
+          if (b.rem && typeof b.rem === "object") {
+            const r = {};
+            for (const k of ["log", "weigh", "workout", "checkin"]) if (/^\d{2}:\d{2}$/.test(b.rem[k] || "")) r[k] = b.rem[k];
+            if (b.rem.water) r.water = true;
+            rec.rem = r;
+          }
+          if (Array.isArray(b.days)) rec.days = b.days.filter((d) => /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(d));
+          if (typeof b.ckDay === "string" && /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(b.ckDay)) rec.ckDay = b.ckDay;
+          if (typeof b.tz === "string" && b.tz.length < 60) rec.tz = b.tz;
+        }
+        await pushStore().setJSON(u.username, rec);
+        return json({ ok: true, devices: rec.subs.length });
+      }
+      if (parts[1] === "test" && m === "POST") {
+        const n = await pushUser(u.username, { title: "Rep Lab reminders are on", body: "This is how your reminders will look.", url: "/#more", tag: "rl-test" });
+        return n ? json({ ok: true, sent: n }) : fail(400, "No device is set up for notifications yet");
       }
     }
     if (parts[0] === "data") {
