@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#1f3fbf">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="icon" type="image/svg+xml" href="/icons/logo.svg">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Rep Lab">
 <title>Rep Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
@@ -798,7 +802,7 @@ function showLogin(msg){applyTheme();closeSheet();$('#nav').innerHTML='';$('#tim
  <div class="wrap"><form class="card" id="loginf" style="max-width:440px"><h2>Log in</h2>${msg?`<p class="tip" role="alert">${esc(msg)}</p>`:''}
  <label class="f">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
  <label class="f">Password<input name="password" type="password" autocomplete="current-password" required></label>
- <button class="btn w" type="submit">Log in</button><p class="mute" style="margin-top:10px">No account? Email <a href="mailto:sarsfielda@outlook.com?subject=Rep%20Lab%20account" style="color:var(--lk);font-weight:600">sarsfielda@outlook.com</a> to ask for one.</p></form></div>`}
+ <button class="btn w" type="submit">Log in</button><p class="mute" style="margin-top:10px">No account? Email <a href="mailto:sarsfielda@outlook.com?subject=Rep%20Lab%20account" style="color:var(--lk);font-weight:600">sarsfielda@outlook.com</a> to ask for one.</p><p class="mute" style="margin-top:6px"><a href="/privacy.html" style="color:var(--lk)">Privacy policy</a></p></form></div>`}
 function flash(){const m=document.cookie.match(/(?:^|; )rl_flash=([^;]*)/);if(m){document.cookie='rl_flash=; Max-Age=0; Path=/';setTimeout(()=>toast(decodeURIComponent(m[1])),400)}}
 async function startSession(me){flash();ME=me.user;FEAT=me.features||{};SAMPLE=!!FEAT.ai;SAMPLE_IMG=!!FEAT.ai;load();if(!location.hash)location.hash='diary';render();initSync()}
 async function boot(){try{const me=await API('/me',{quiet:true});startSession(me)}catch(e){showLogin(e.status===401?'':'Can’t reach the server. Check your connection and refresh.')}}
