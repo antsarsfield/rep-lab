@@ -316,7 +316,16 @@ function addEntry(v,s,meal,date){const e={id:rid(),f:v.id||null,n:v.n,u:v.u||'1 
  const arr=dayList(date).slice();arr.push(e);setDay(date,arr);
  if(v.id){const f=S.foods.find(x=>x.id===v.id);if(f){f.uses=(f.uses||0)+1;f.last=Date.now();saveCore()}}
  return e}
-const ACTS=[['walk','Walking',2.5,5],['run','Running',6,14],['cycle','Cycling',4,12],['swim','Swimming',5,10],['weights','Weight training',3,6],['hiit','HIIT / circuits',6,10],['football','Football',5,10],['row','Rowing',4,12],['hike','Hiking',5,8],['yoga','Yoga / pilates',2,4],['dance','Dancing',3,7],['box','Boxing / martial arts',5.5,12],['sport','Racket sports',4,8],['other','Other',2,10]];
+const ACTS=[['walk','Walking',2.5,5],['run','Running',6,14],['cycle','Cycling',4,12],['swim','Swimming',5,10],['weights','Weight training',3,6],['hiit','HIIT / circuits',6,10],['football','Football',5,10],['row','Rowing',4,12],['hike','Hiking',5,8],['yoga','Yoga / pilates',2,4],['dance','Dancing',3,7],['box','Boxing / martial arts',5.5,12],['sport','Racket sports',4,8],['badminton','Badminton',4.5,7.5],['padel','Padel',4.5,7.5],['tennis','Tennis',5,8],['basket','Basketball',5,8.5],['climb','Climbing / bouldering',5,8],['other','Other',2,10]];
+const ACT_PICK=['run','walk','cycle','swim','row','hike','hiit','football','badminton','padel','tennis','basket','box','climb','yoga','dance'];
+const SPORTS=new Set(['football','badminton','padel','tennis','basket','box','climb','dance','sport']);
+const ATIPS={run:['Most runs should be easy enough to chat','Land with your foot under your body, short quick steps','Add no more than about 10% distance a week'],walk:['Brisk enough that you\u2019re slightly out of breath','Hills or a backpack make it harder without running','Great on rest days: low fatigue, real calorie burn'],cycle:['Saddle high enough for a slight knee bend at the bottom','Keep a steady cadence, gear down on hills','Commuting by bike counts'],swim:['Mix strokes if one tires you quickly','Rest between lengths early on, then shorten the rests','Long, relaxed strokes beat thrashing'],row:['Legs, then back, then arms; reverse on the way back','About 60% of the power comes from your legs','Keep the stroke rate around 22\u201326 for steady work'],hike:['Good footwear and water','Poles help on steep descents','Long and easy: great for fat loss and recovery'],hiit:['Warm up for 5 minutes first','Work hard, rest fully between rounds','Twice a week is plenty alongside lifting'],football:['Warm up properly, sprints are hard on hamstrings','Five-a-side is a great fun conditioning session','Count a match as a hard cardio day'],badminton:['Stay on your toes, split step as they hit','Warm up shoulders and calves','Doubles is easier going than singles'],padel:['Let the ball come off the glass, no rush','Bend your knees for low balls','Great social cardio, usually played in doubles'],tennis:['Split step every time your opponent hits','Turn your shoulders, not just your arm','Hit with a partner or drill against a wall'],basket:['Warm up ankles and knees','Pickup games are great interval training','Land jumps softly'],box:['Hands up, chin down','Rotate from the hips for power','Bag rounds of 2\u20133 minutes with 1 minute rest'],climb:['Climb with straight arms, push with your legs','Rest your fingers: tendons adapt slowly','Bouldering 2\u20133 times a week is plenty'],yoga:['Great for mobility and recovery days','Move within a comfortable range','Breathe slowly through each hold'],dance:['Any class counts as cardio','Wear supportive shoes','Fun is the point: it keeps you consistent']};
+const AGUIDE={cut:[40,6],recomp:[35,6],build:[25,5]};
+function genActs(pf){const list=(pf.acts||[]).filter(k=>actBy[k]);const n=Math.min(5,num(pf.adays));if(!list.length||!n)return[];const[gm,gi]=AGUIDE[pf.goal]||AGUIDE.recomp;
+ return Array.from({length:n},(_,i)=>{const t=list[i%list.length];const sp=SPORTS.has(t);
+  let min=sp?60:t==='walk'?Math.max(45,gm):t==='hike'?90:t==='yoga'?40:t==='hiit'?25:gm,it=sp?7:t==='walk'?4:t==='hike'?5:t==='yoga'?3:t==='hiit'?8:gi,kind='Steady';
+  if(pf.goal!=='build'&&n>=3&&i===n-1&&['run','cycle','row','swim'].includes(t)){min=25;it=8;kind='Intervals'}
+  return{t,min,i:it,kind:sp?'Session':kind}})}
 const actBy=Object.fromEntries(ACTS.map(a=>[a[0],a]));
 const actOf=d=>(LOG[d.slice(0,7)]?.act?.[d])||{};
 function setAct(d,a){const ym=d.slice(0,7);LOG[ym]=LOG[ym]||{u:0,days:{}};LOG[ym].act=LOG[ym].act||{};LOG[ym].act[d]=a;saveLog(ym)}
@@ -492,12 +501,27 @@ function plates(){const done=thisWeek().length,tgt=S.prof.days;const n=Math.max(
  for(let i=0;i<n;i++){const x=20+i*(pw+3);const on=i<done;p+=`<rect x="${x}" y="${on?6:16}" width="${pw}" height="${on?52:32}" rx="3" fill="${on?['#e0262f','#ffc629','#fff','#1d9e5c'][i%4]:'rgba(255,255,255,.18)'}"/>`}
  return`<svg class="bar" viewBox="0 0 150 64" preserveAspectRatio="xMaxYMid meet" role="img" aria-label="${done} of ${tgt} sessions done this week"><rect x="0" y="29" width="150" height="6" rx="3" fill="#c9d3ff"/><rect x="14" y="20" width="5" height="24" rx="2" fill="#c9d3ff"/>${p}</svg>`}
 let libQ='',libM='';
+let WACT=null;
+function weekDates(){const m=monday(today());return Array.from({length:7},(_,i)=>addD(m,i))}
+function actDone(a,i){const same=(S.aplan||[]).slice(0,i).filter(x=>x.t===a.t).length;const done=weekDates().reduce((n,d)=>n+((actOf(d).w||[]).filter(w=>w.t===a.t).length),0);return done>same}
+function actView(AP){const a=AP[WACT],A=actBy[a.t]||actBy.other,kc=wkKcal(a.t,a.min,a.i,weightOn(today()));
+ const chips=`<div class="chips">${S.plan.map((d,i)=>`<button class="chip" data-act="pickday" data-d="${i}">${esc(d.name)}</button>`).join('')}${AP.map((x,i)=>`<button class="chip ${WACT===i?'on':''}" data-act="pickact" data-k="${i}">${esc((actBy[x.t]||actBy.other)[1])}${actDone(x,i)?' ✓':''}</button>`).join('')}</div>`;
+ const head=band(`<div class="hd"><div><p class="lbl">Activity session ${WACT+1} of ${AP.length} this week · ${esc(a.kind)}</p><h1>${esc(A[1])}</h1></div>${plates()}</div>${chips}`);
+ return head+`<div class="wrap"><article class="card"><div class="g3"><div class="stat"><b>${esc(a.min)}</b><span class="mute">minutes</span></div><div class="stat"><b>${esc(a.i)}/10</b><span class="mute">intensity</span></div><div class="stat"><b>~${k0(kc)}</b><span class="mute">kcal burned</span></div></div>
+ ${a.kind==='Intervals'?'<p class="tip">Intervals: 5 min easy, then 6–8 rounds of 1 min hard (8–9/10) and 2 min easy, then cool down.</p>':''}
+ <ul class="cues">${(ATIPS[a.t]||['Go at a pace you can keep up']).map(c=>`<li>${esc(c)}</li>`).join('')}</ul>
+ <div class="row" style="margin-top:12px"><button class="btn" data-act="logact" data-k="${WACT}">Log this session</button><a class="btn b s" style="text-decoration:none;display:inline-flex;align-items:center" href="https://www.youtube.com/results?search_query=${encodeURIComponent(A[1]+' technique tips for beginners')}" target="_blank" rel="noopener">▶ Technique tips</a></div>
+ ${actDone(a,WACT)?'<p class="mute" style="margin-top:10px">✓ Done this week.</p>':''}
+ <p class="mute" style="margin-top:10px">Logging adds it to today's Activity on the Diary, so its calories count towards your burn. Change the minutes or intensity there if your session was different.</p></article>
+ <p class="mute" style="margin-top:12px">Change which activities and how many sessions in Personalise plan, on any lifting day.</p></div>`}
 function vWorkout(){
  if(!S.draft)S.draft=newDraft(Math.min(S.next,S.plan.length-1));
+ const AP=S.aplan||[];if(WACT!=null&&!AP[WACT])WACT=null;
  const D=S.draft,day=S.plan[D.day];
  const mins=Math.round(day.items.reduce((a,it)=>a+it.sets*(it.rest+45),0)/60);
  const head=band(`<div class="hd"><div><p class="lbl">Day ${D.day+1} of ${S.plan.length} · about ${mins} min · ${thisWeek().length}/${S.prof.days} this week</p><h1>${esc(day.name)}</h1></div>${plates()}</div>
- <div class="chips">${S.plan.map((d,i)=>`<button class="chip ${i===D.day?'on':''}" data-act="pickday" data-d="${i}">${esc(d.name)}${i===S.next?' · next':''}</button>`).join('')}</div>`);
+ <div class="chips">${S.plan.map((d,i)=>`<button class="chip ${WACT==null&&i===D.day?'on':''}" data-act="pickday" data-d="${i}">${esc(d.name)}${i===S.next?' · next':''}</button>`).join('')}${AP.map((a,i)=>`<button class="chip ${WACT===i?'on':''}" data-act="pickact" data-k="${i}">${esc((actBy[a.t]||actBy.other)[1])}${actDone(a,i)?' ✓':''}</button>`).join('')}</div>`);
+ if(WACT!=null)return actView(AP);
  const cards=day.items.map((it,i)=>{const e=byId[it.id];const s=sugg(it);const rows=D.ex[i]||[];
   return`<article class="card"><details><summary class="row sp"><div><h3>${esc(e.n)}</h3><p class="mute">${it.sets} sets · ${it.lo}–${it.hi} reps · rest ${mmss(it.rest)} · ${MUS[e.m]}</p></div><span class="pill">Form</span></summary><ul class="cues">${e.c.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>${vidLinks(e)}</details>
   ${s.last?`<p class="mute" style="margin-top:6px">Last time: ${esc(s.last)}</p>`:''}<p class="tip">${esc(s.txt)}</p>
@@ -507,16 +531,19 @@ function vWorkout(){
  const P=S.prof;const seg=(name,opts,val)=>`<div class="seg">${opts.map(([v,l])=>`<label><input type="radio" name="${name}" value="${v}" ${String(val)===String(v)?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
  const planDays=S.plan.map((d,di)=>`<div class="card"><div class="row sp"><h3>${esc(d.name)}</h3><span class="pill">Day ${di+1}</span></div>${d.items.map((it,i)=>{const e=byId[it.id];return`<div class="ex"><div><b style="font-weight:600">${esc(e.n)}</b><p class="mute">${it.sets} × ${it.lo}–${it.hi} · ${MUS[e.m]}</p></div><div class="row" style="gap:6px;flex-wrap:nowrap;flex:none"><a class="btn b s" style="text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap;padding:8px 12px" href="${esc(vidUrl(e))}" target="_blank" rel="noopener" aria-label="Form video for ${esc(e.n)}">▶ Form</a><button style="padding:8px 12px" class="btn g s" data-act="swap" data-d="${di}" data-i="${i}" aria-label="Swap ${esc(e.n)}">Swap</button></div></div>`}).join('')}</div>`).join('');
  const lib=EX.filter(e=>(!libM||e.m===libM)&&(!libQ||e.n.toLowerCase().includes(libQ.toLowerCase())));
- return head+`<div class="wrap">${S.wcustom?'':`<div class="card row sp"><p><b>Starter plan.</b> <span class="mute">Answer 5 questions below to fit it to you.</span></p></div>`}${cards}
+ return head+`<div class="wrap">${S.wcustom&&!S.prof.acts?`<div class="card row sp"><p><b>New:</b> <span class="mute">add running, swimming or sports like football and padel to your week in Personalise plan below.</span></p></div>`:''}${S.wcustom?'':`<div class="card row sp"><p><b>Starter plan.</b> <span class="mute">Answer 5 questions below to fit it to you.</span></p></div>`}${cards}
  <button class="btn w" data-act="finish">Finish workout</button><p class="mute" style="text-align:center;margin-top:8px">Saves ticked sets and moves you to the next day.</p>
  <details class="card" ${S.wcustom?'':'open'}><summary class="row sp"><h2>Personalise plan</h2><span class="pill">${P.days} days · ${EQN[P.eq]}</span></summary>
  <form id="quiz"><div class="q"><p>Main goal</p>${seg('goal',[['build','Build muscle'],['cut','Lose fat'],['recomp','Both (recomp)']],P.goal)}</div>
  <div class="q"><p>Lifting experience</p>${seg('exp',[['beg','Under 1 year'],['int','1 year or more']],P.exp)}</div>
  <div class="q"><p>Days per week</p>${seg('days',[[3,'3'],[4,'4'],[5,'5']],P.days)}</div>
  <div class="q"><p>Equipment</p>${seg('eq',[['gym','Full gym'],['db','Dumbbells and bench'],['bw','Bodyweight only']],P.eq)}</div>
+ <div class="q"><p>Other activities you can do and enjoy</p><p class="mute">Only pick ones you have access to (a pool, courts, a team) and actually like. Leave all unticked for lifting only.</p>
+ <div class="seg">${ACT_PICK.map(k=>`<label><input type="checkbox" name="acts" value="${k}" ${(P.acts||[]).includes(k)?'checked':''}><span>${esc(actBy[k][1])}</span></label>`).join('')}</div></div>
+ <div class="q"><p>Activity sessions per week, on top of lifting</p>${seg('adays',[[0,'0'],[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5']],P.adays??2)}</div>
  <div class="q"><p>Muscle to prioritise</p>${seg('prio',[['none','None'],['chest','Chest'],['back','Back'],['shoulders','Shoulders'],['arms','Arms'],['legs','Legs'],['glutes','Glutes']],P.prio)}</div>
  <button class="btn w" type="submit">Build my plan</button></form></details>
- <details class="card"><summary class="row sp"><h2>Whole plan</h2><span class="pill">Swap exercises</span></summary>${planDays}</details>
+ <details class="card"><summary class="row sp"><h2>Whole plan</h2><span class="pill">Swap exercises</span></summary>${planDays}${(S.aplan||[]).length?`<div class="card"><h3>Activity sessions</h3>${S.aplan.map(a=>`<div class="ex"><div><b style="font-weight:600">${esc((actBy[a.t]||actBy.other)[1])}</b><p class="mute">${esc(a.kind)} · ${esc(a.min)} min · intensity ${esc(a.i)}/10</p></div></div>`).join('')}</div>`:''}</details>
  <details class="card"><summary class="row sp"><h2>Exercises and form tutorials</h2><span class="pill">${EX.length}</span></summary><input id="libq" type="search" placeholder="Search exercises" aria-label="Search exercises" value="${esc(libQ)}" style="margin-top:12px">
  <div class="chips"><button class="chip l ${!libM?'on':''}" data-act="libm" data-m="">All</button>${Object.entries(MUS).map(([k,v])=>`<button class="chip l ${libM===k?'on':''}" data-act="libm" data-m="${k}">${v}</button>`).join('')}</div>
  <div id="liblist">${lib.map(e=>`<details class="ex" style="display:block"><summary><b style="font-weight:600">${esc(e.n)}</b><br><span class="mute">${MUS[e.m]} · ${e.eq.map(q=>EQN[q]).join(', ')}</span></summary><ul class="cues">${e.c.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>${vidLinks(e)}</details>`).join('')||'<p class="empty">No exercises match.</p>'}</div></details></div>`}
@@ -727,9 +754,9 @@ async function startLive(){SH.scan={live:true};renderSheet();const v=$('#vid');
 function parseJSON(t){const m=String(t||'').match(/\{[\s\S]*\}/);if(!m)return null;try{return JSON.parse(m[0])}catch(e){return null}}
 function fromAI(o,extra){if(!o||o.error)return null;return{n:String(o.name||'').slice(0,80),u:String(o.serving||'1 serving').slice(0,40),k:Math.round(num(o.kcal)),p:+num(o.protein).toFixed(1),c:+num(o.carbs).toFixed(1),f:+num(o.fat).toFixed(1),sg:num(o.serving_grams)>0?num(o.serving_grams):0,...extra}}
 /* ---------- Server API ---------- */
-async function API(path,opt={}){const r=await fetch('/api'+path,{method:opt.method||'GET',headers:{'content-type':'application/json','x-requested-with':'replab'},body:opt.body!==undefined?JSON.stringify(opt.body):undefined,credentials:'same-origin'});
+async function API(path,opt={}){const r=await fetch('/api'+path,{method:opt.method||'GET',headers:{'content-type':'application/json','x-requested-with':'replab','x-epoch':String(EPOCH)},body:opt.body!==undefined?JSON.stringify(opt.body):undefined,credentials:'same-origin'});
  let j=null;try{j=await r.json()}catch(e){}if(!r.ok){const e=new Error((j&&j.error)||('Error '+r.status));e.status=r.status;e.data=j;if(r.status===401&&ME&&!opt.quiet){ME=null;showLogin('Your session ended. Please log in again.')}throw e}return j}
-let ME=null,FEAT={};
+let ME=null,FEAT={},EPOCH=0;
 async function readLabel(file){if(!SAMPLE_IMG)return;SH.scan=Object.assign(SH.scan||{},{msg:'Reading the label…'});renderSheet();
  try{const c=await shrink(file,1400);const data=c.toDataURL('image/jpeg',.82).split(',')[1];
   const r=await API('/ai',{method:'POST',body:{kind:'label',image:data}});const o=fromAI(parseJSON(r.text),{bc:SH.scan.code||''});
@@ -751,10 +778,12 @@ function takeDoc(k,v){if(!v)return false;if(k==='core'){if((v.u||0)>(S.u||0)&&v.
 async function flush(){if(!ME||VIEW||writing||!dirty.size)return;writing=true;setSync('saving');let failed=false,changed=false;
  for(const k of[...dirty]){dirty.delete(k);
   try{await API('/data/'+k,{method:'PUT',body:docOf(k),quiet:true})}
-  catch(e){if(e.status===409&&e.data&&e.data.doc){changed=takeDoc(k,e.data.doc)||changed}else{failed=true;if(e.status!==401&&e.status!==413)dirty.add(k)}}}
+  catch(e){if(e.status===409&&e.data&&e.data.reset){dirty.clear();writing=false;initSync();return}if(e.status===409&&e.data&&e.data.doc){changed=takeDoc(k,e.data.doc)||changed}else{failed=true;if(e.status!==401&&e.status!==413)dirty.add(k)}}}
  writing=false;if(changed){persist();if(!SH)render()}setSync(failed?'local':'sync');if(dirty.size)flushT=setTimeout(flush,failed?8000:900)}
 async function initSync(){setSync('saving');
  try{const r=await API('/data');const docs=r.docs||{};let changed=false;
+  let lep=0;try{lep=+localStorage.getItem(lsk('replab3ep'))||0}catch(e){}EPOCH=r.epoch||0;
+  if(lep!==EPOCH){dirty.clear();S=null;LOG={};norm();changed=true;try{localStorage.setItem(lsk('replab3ep'),String(EPOCH))}catch(e){}}
   for(const k in docs)changed=takeDoc(k,docs[k])||changed;
   for(const k in docs){const v=docs[k];if(k==='core'){if((S.u||0)>(v.u||0))dirty.add('core')}else if(k.startsWith('log-')){const ym=k.slice(4);if((LOG[ym]?.u||0)>(v.u||0))dirty.add(k)}}
   if(!docs.core&&(S.u||S.foods.length||S.sessions.length))dirty.add('core');
@@ -770,13 +799,15 @@ function showLogin(msg){applyTheme();closeSheet();$('#nav').innerHTML='';$('#tim
  <label class="f">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
  <label class="f">Password<input name="password" type="password" autocomplete="current-password" required></label>
  <button class="btn w" type="submit">Log in</button><p class="mute" style="margin-top:10px">No account? Email <a href="mailto:sarsfielda@outlook.com?subject=Rep%20Lab%20account" style="color:var(--lk);font-weight:600">sarsfielda@outlook.com</a> to ask for one.</p></form></div>`}
-async function startSession(me){ME=me.user;FEAT=me.features||{};SAMPLE=!!FEAT.ai;SAMPLE_IMG=!!FEAT.ai;load();if(!location.hash)location.hash='diary';render();initSync()}
+function flash(){const m=document.cookie.match(/(?:^|; )rl_flash=([^;]*)/);if(m){document.cookie='rl_flash=; Max-Age=0; Path=/';setTimeout(()=>toast(decodeURIComponent(m[1])),400)}}
+async function startSession(me){flash();ME=me.user;FEAT=me.features||{};SAMPLE=!!FEAT.ai;SAMPLE_IMG=!!FEAT.ai;load();if(!location.hash)location.hash='diary';render();initSync()}
 async function boot(){try{const me=await API('/me',{quiet:true});startSession(me)}catch(e){showLogin(e.status===401?'':'Can’t reach the server. Check your connection and refresh.')}}
 
 /* ---------- Admin ---------- */
-let ADM=null,ADMSET=null,VIEW=null,OWN=null;
+let ADM=null,ADMSET=null,ADMBK=null,VIEW=null,OWN=null;
 const ago=t=>{if(!t)return'never';const m=Math.round((Date.now()-t)/6e4);if(m<2)return'just now';if(m<60)return m+' min ago';const h=Math.round(m/60);if(h<36)return h+' h ago';return Math.round(h/24)+' days ago'};
 function vAdmin(){if(!ME||ME.role!=='admin')return band('<h1>Admins only</h1>');
+ if(!ADMBK){ADMBK={loading:1};API('/admin/backups').then(r=>{ADMBK=r;if(tab==='admin')render()}).catch(e=>{ADMBK={err:e.message}})}
  if(!ADMSET){ADMSET={loading:1};API('/admin/settings').then(r=>{ADMSET=r;if(tab==='admin')render()}).catch(()=>{ADMSET={err:1}})}
  if(!ADM){API('/admin/users').then(r=>{ADM=r.users.sort((a,b)=>(b.lastSeen||0)-(a.lastSeen||0));if(tab==='admin')render()}).catch(e=>toast(e.message));}
  const us=ADM||[];const active=us.filter(u=>u.lastSeen>Date.now()-7*dayMs).length;
@@ -784,10 +815,27 @@ function vAdmin(){if(!ME||ME.role!=='admin')return band('<h1>Admins only</h1>');
  <form class="card" id="newuser"><h2>Add a user</h2><div class="g2"><label class="f">Username<input name="username" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="e.g. sam" required></label><label class="f">Password<input name="password" type="text" autocomplete="new-password" placeholder="8+ characters" required></label></div>
  <label class="row" style="margin-top:12px;gap:8px"><input type="checkbox" name="admin"> Make this user an admin</label><button class="btn w b" type="submit">Create user</button><p class="mute" style="margin-top:6px">Send them the username and password yourself. They can change the password under More.</p></form>
  ${aiCard()}
+ ${backupCard()}
  ${ADM?us.map(u=>`<article class="card"><div class="row sp"><div><h3>${esc(u.username)}${u.role==='admin'?' <span class="pill">admin</span>':''}${u.disabled?' <span class="pill r">disabled</span>':''}</h3><p class="mute">Last active ${ago(u.lastSeen)}</p></div><button class="btn b s" data-act="viewas" data-u="${esc(u.username)}">View</button></div>
  <div class="g3" style="margin-top:10px"><div class="stat"><b>${u.today?k0(u.today):'–'}</b><span class="mute">kcal today</span></div><div class="stat"><b>${u.avg7?k0(u.avg7):'–'}</b><span class="mute">avg / day (7d)</span></div><div class="stat"><b>${u.logged7}/7</b><span class="mute">days logged</span></div></div>
  <p class="mute" style="margin-top:8px">Limit ${u.goal?k0(u.goal)+' kcal':'–'} · weight ${u.weight?esc(u.weight)+' kg':'–'} · ${u.foods} saved foods · ${u.workouts} workouts</p>
  ${u.username===ME.username?'':`<div class="row" style="margin-top:8px"><button class="btn g s" data-act="admpw" data-u="${esc(u.username)}">Reset password</button><button class="btn g s" data-act="admdis" data-u="${esc(u.username)}" data-v="${u.disabled?0:1}">${u.disabled?'Enable':'Disable'}</button><button class="btn g s" data-act="admrole" data-u="${esc(u.username)}" data-v="${u.role==='admin'?'user':'admin'}">${u.role==='admin'?'Remove admin':'Make admin'}</button><button class="btn g s" data-act="admdel" data-u="${esc(u.username)}">Delete</button></div>`}</article>`).join(''):'<p class="empty">Loading users…</p>'}</div>`}
+const fmtWhen=t=>{const d=new Date(t);return isNaN(d)?'':d.toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})};
+function backupCard(){const B=ADMBK;if(!B||B.loading)return'<div class="card"><h2>Backups</h2><p class="mute">Loading…</p></div>';if(B.err)return`<div class="card"><h2>Backups</h2><p class="tip">${esc(B.err)}</p></div>`;
+ let h=`<div class="card"><div class="row sp"><h2>Backups</h2><span class="pill ${B.connected?'gr':''}">${B.connected?'Google Drive connected':'Not connected'}</span></div>`;
+ if(!B.configured)h+=`<p class="mute" style="margin-top:6px">To back up to Google Drive, add <b>GOOGLE_CLIENT_ID</b> and <b>GOOGLE_CLIENT_SECRET</b> in Netlify (see the README), then redeploy.</p>`;
+ else if(!B.connected)h+=`<p class="mute" style="margin-top:6px">${B.broken?'Google access has expired. ':''}Connect your Google Drive and every user's data is backed up there each Sunday. The two newest backups are kept; each new one replaces the oldest.</p><button class="btn b w" data-act="bkconnect">Connect Google Drive</button>`;
+ else{h+=`<p class="mute" style="margin-top:6px">Weekly on Sundays at 3am into the "Rep Lab backups" folder in your Drive. Two kept; the oldest is replaced.</p>`;
+  if(B.last)h+=`<p class="${B.last.ok?'mute':'tip'}" style="margin-top:6px">Last backup: ${esc(fmtWhen(B.last.at))} · ${B.last.ok?`${esc(B.last.users)} users, saved`:'failed: '+esc(B.last.error||'')}</p>`;
+  if(B.error)h+=`<p class="tip">${esc(B.error)}</p>`;
+  h+=(B.files||[]).map((f,i)=>`<div class="ex"><div><b style="font-weight:600">${i===0?'Newest':'Older'} backup</b><p class="mute">${esc(fmtWhen(f.modifiedTime))} · ${Math.max(1,Math.round(num(f.size)/1024))} KB</p></div><button class="btn g s" data-act="bkrestore" data-id="${esc(f.id)}">Restore</button></div>`).join('')||'<p class="mute" style="margin-top:8px">No backups in Drive yet.</p>';
+  h+=`<div class="row" style="margin-top:10px"><button class="btn b s" data-act="bkrun">Back up now</button><button class="lk" data-act="bkdisc">Disconnect</button></div>`}
+ h+=`<details style="margin-top:14px"><summary class="lk">Import or download a backup file</summary>
+ <p class="mute" style="margin-top:6px">Importing replaces every user's data with the file's contents. You can undo it straight after.</p>
+ <div class="row" style="margin-top:8px"><label class="btn g s filebtn">Import backup file<input type="file" accept="application/json,.json" id="bkfile" aria-label="Backup file to import"></label><a class="btn g s" style="text-decoration:none;display:inline-flex;align-items:center" href="/api/admin/backups/download">Download current data</a></div></details>
+ ${B.undo?'<button class="btn g s" style="margin-top:12px" data-act="bkundo">Undo last restore</button>':''}</div>`;
+ return h}
+async function bkCall(path,body,msg){try{toast('Working…');const r=await API('/admin/backups/'+path,{method:'POST',body:body||{}});ADMBK=null;ADM=null;toast(msg(r));render()}catch(e){toast(e.message);ADMBK=null;render()}}
 function aiCard(){const A=ADMSET;if(!A||A.loading)return'<div class="card"><h2>AI estimates</h2><p class="mute">Loading…</p></div>';if(A.err)return'';
  const t=A.usage[0]||{ai:0,cached:0};const wk=A.usage.reduce((a,x)=>({ai:a.ai+(x.ai||0),c:a.c+(x.cached||0)}),{ai:0,c:0});
  return`<form class="card" id="aicfg"><div class="row sp"><h2>AI estimates</h2><span class="pill">${esc(A.provider)}</span></div>
@@ -824,6 +872,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  if(a==='logout'){API('/logout',{method:'POST'}).finally(()=>{ME=null;S=null;LOG={};showLogin('')});return}
  if(a==='viewas'){viewAs(b.dataset.u);return}
  if(a.startsWith('adm')){admAction(a,b);return}
+ if(a==='bkconnect'){API('/admin/backups/connect',{method:'POST'}).then(r=>{location.href=r.url}).catch(e=>toast(e.message));return}
+ if(a==='bkrun'){bkCall('run',{},r=>`Backed up ${r.users} users to Google Drive`);return}
+ if(a==='bkdisc'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to disconnect';return}bkCall('disconnect',{},()=>'Google Drive disconnected');return}
+ if(a==='bkrestore'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again: replace ALL users’ data';return}bkCall('restore',{id:b.dataset.id},r=>`Restored ${r.users} users from ${fmtWhen(r.at)}`);return}
+ if(a==='bkundo'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to undo the restore';return}bkCall('undo',{},()=>'Restore undone');return}
  const D=S.draft;
  if(a==='close'){closeSheet();return}
  if(a==='dprev'){cur=addD(cur,-1);render()}
@@ -859,7 +912,9 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   if(save)saveCore();closeSheet();render();toast(`Added ${ids.length} item${ids.length===1?'':'s'} · ${k0(tot)} kcal`,()=>setDay(d,dayList(d).filter(x=>!ids.includes(x.id))))}
  else if(a==='hmode'){hMode=b.dataset.m;render()}
  else if(a==='openday'){cur=b.dataset.d;location.hash='diary'}
- else if(a==='pickday'){const d=+b.dataset.d;if(D&&D.day===d)return;S.draft=newDraft(d);saveCore();render()}
+ else if(a==='pickact'){WACT=+b.dataset.k;render();window.scrollTo(0,0)}
+ else if(a==='logact'){const x=(S.aplan||[])[+b.dataset.k];if(!x)return;cur=today();openSheet({mode:'wk',w:{t:x.t,min:x.min,i:x.i}})}
+ else if(a==='pickday'){if(WACT!=null){WACT=null;const d0=+b.dataset.d;if(S.draft&&S.draft.day===d0){render();return}}const d=+b.dataset.d;if(D&&D.day===d)return;S.draft=newDraft(d);saveCore();render()}
  else if(a==='tick'){const r=D.ex[i][j];r.done=!r.done;if(r.done){if(r.r==='')r.r=String(S.plan[D.day].items[i].lo);startTimer(S.plan[D.day].items[i].rest)}saveCore();render()}
  else if(a==='addset'){const rs=D.ex[i];const l=rs[rs.length-1]||{w:''};rs.push({w:l.w,r:'',done:false});saveCore();render()}
  else if(a==='delset'){D.ex[i].pop();saveCore();render()}
@@ -906,7 +961,11 @@ document.addEventListener('change',async ev=>{const t=ev.target;
  else if(t.id==='bcfile'&&t.files[0]){SH.scan={msg:'Reading barcode…'};renderSheet();
   try{const code=await decode(t.files[0]);if(code)findCode(code);else{SH.scan={msg:'No barcode found in that photo. Try again closer and in focus, or type the number.'};renderSheet()}}
   catch(e){SH.scan={msg:'Barcode reading couldn’t start here. Type the number instead.'};renderSheet()}}
- else if(t.id==='lblfile'&&t.files[0])readLabel(t.files[0])});
+ else if(t.id==='lblfile'&&t.files[0])readLabel(t.files[0]);
+ else if(t.id==='bkfile'&&t.files[0]){const f=t.files[0];let snap;try{snap=JSON.parse(await f.text())}catch(e){toast('That file isn’t a backup');return}
+  if(!snap||snap.format!=='replab-backup'){toast('That file isn’t a Rep Lab backup');return}
+  const n=Object.keys((snap.stores||{})['replab-users']||{}).length;const box=t.closest('details');const c=document.createElement('div');c.className='tip';c.innerHTML=`Backup from ${esc(fmtWhen(snap.at))} with ${n} users. This replaces all current data. <button class="btn s" style="margin-top:8px;display:block" type="button">Yes, import it</button>`;
+  c.querySelector('button').addEventListener('click',()=>bkCall('import',snap,r=>`Imported ${r.users} users from ${fmtWhen(r.at)}`));box.appendChild(c)}});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target;const o=readForm(f);
  if(f.id==='loginf'){const bt=f.querySelector('button');bt.disabled=true;try{const me=await API('/login',{method:'POST',body:{username:o.username,password:o.password}});startSession(me)}catch(e){showLogin(e.message)}return}
  if(VIEW){toast('Read only while viewing '+VIEW);return}
@@ -925,7 +984,7 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   const A={...actOf(cur),st:Math.round(st)||0,ae:Math.round(ae)||0};setAct(cur,A);closeSheet();render();toast('Activity saved')}
  else if(f.id==='bcf'){if(String(o.code||'').replace(/\D/g,'').length<6){toast('Enter the full barcode number');return}findCode(o.code)}
  else if(f.id==='statf'){Object.assign(S.prof,{goal:o.goal||S.prof.goal,sex:o.sex||S.prof.sex,age:num(o.age)||30,h:num(o.h)||175,w:num(o.w)||75});saveCore();render()}
- else if(f.id==='quiz'){Object.assign(S.prof,{goal:o.goal,exp:o.exp,days:+o.days,eq:o.eq,prio:o.prio});S.plan=gen(S.prof);S.next=0;S.draft=null;S.wcustom=true;saveCore();toast('Plan built');window.scrollTo(0,0);render()}
+ else if(f.id==='quiz'){Object.assign(S.prof,{goal:o.goal,exp:o.exp,days:+o.days,eq:o.eq,prio:o.prio,acts:new FormData(f).getAll('acts'),adays:num(o.adays)});S.aplan=genActs(S.prof);WACT=null;S.plan=gen(S.prof);S.next=0;S.draft=null;S.wcustom=true;saveCore();toast('Plan built');window.scrollTo(0,0);render()}
  else if(f.id==='bwf'){const w=num(o.w);if(!(w>20&&w<400)){toast('Enter a weight in kg');return}const d=today();S.bw=S.bw.filter(x=>x.d!==d);S.bw.push({d,w});S.prof.w=w;saveCore();toast('Weight logged');render()}});
 window.addEventListener('hashchange',()=>{if(!ME)return;closeSheet();render();window.scrollTo(0,0)});
 boot();

@@ -12,6 +12,7 @@ import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenAI } from "@google/genai";
+import * as BK from "../lib/backup.mjs";
 
 const MAXAGE = 60 * 60 * 24 * 30; // 30 days
 const UNAME = /^[a-z0-9_.-]{3,32}$/;
@@ -23,6 +24,7 @@ const products = () => getStore({ name: "replab-products", consistency: "strong"
 const settings = () => getStore({ name: "replab-settings", consistency: "strong" });
 const aiCache = () => getStore({ name: "replab-ai-cache", consistency: "strong" });
 const DEFAULT_CFG = { userDaily: 80, siteDaily: 400 };
+async function getEpoch() { const v = await settings().get("epoch", { type: "json" }); return (v && v.e) || 0; }
 async function getCfg() { return { ...DEFAULT_CFG, ...((await settings().get("config", { type: "json" })) || {}) }; }
 
 const json = (body, status = 200, headers = {}) =>
@@ -281,6 +283,16 @@ export default async (req) => {
     }
     if (parts[0] === "logout") return json({ ok: true }, 200, { "set-cookie": sessionCookie(req, "") });
 
+    if (parts[0] === "gdrive" && parts[1] === "callback" && m === "GET") {
+      const back = (msg) => new Response(null, { status: 302, headers: { location: "/#admin", "set-cookie": `rl_flash=${encodeURIComponent(msg)}; Path=/; Max-Age=60; SameSite=Lax` } });
+      const st = verify(url.searchParams.get("state"));
+      const who = st && st.purpose === "gdrive" ? await getUser(st.u) : null;
+      if (!who || who.role !== "admin" || who.tv !== st.tv) return back("Google Drive connection expired. Try again.");
+      if (url.searchParams.get("error")) return back("Google Drive wasn't connected.");
+      try { await BK.exchangeCode(url.origin, String(url.searchParams.get("code") || "")); return back("Google Drive connected."); }
+      catch (e) { console.error("gdrive", e.message); return back("Google Drive connection failed: " + e.message); }
+    }
+
     const u = await auth(req);
     if (!u) return fail(401, "Please log in");
 
@@ -296,8 +308,9 @@ export default async (req) => {
     }
 
     if (parts[0] === "data") {
-      if (m === "GET" && parts.length === 1) return json({ docs: await userDocs(u.username) });
+      if (m === "GET" && parts.length === 1) return json({ docs: await userDocs(u.username), epoch: await getEpoch() });
       if (m === "PUT" && parts.length === 2 && DOCKEY.test(parts[1])) {
+        if (num(req.headers.get("x-epoch")) !== (await getEpoch())) return json({ reset: true }, 409);
         const b = await readBody(req, 400_000);
         if (!b || typeof b !== "object" || typeof b.u !== "number") return fail(400, "Bad document");
         const key = `${u.username}/${parts[1]}`;
@@ -324,6 +337,34 @@ export default async (req) => {
 
     if (parts[0] === "admin") {
       if (u.role !== "admin") return fail(403, "Admins only");
+      if (parts[1] === "backups") {
+        const act = parts[2] || "";
+        if (m === "GET" && !act) {
+          const d = await BK.getDrive();
+          const out = { configured: BK.driveConfigured(), connected: !!(d && d.refresh && !d.broken), broken: !!(d && d.broken), last: d && d.last, undo: await BK.hasUndo(), files: [] };
+          if (out.configured && out.connected) { try { out.files = await BK.listBackups(); } catch (e) { out.error = e.message; } }
+          return json(out);
+        }
+        if (m === "GET" && act === "download") {
+          const snap = await BK.snapshot();
+          return new Response(JSON.stringify(snap), { headers: { "content-type": "application/json", "cache-control": "no-store", "content-disposition": `attachment; filename="replab-backup-${snap.at.slice(0, 10)}.json"` } });
+        }
+        if (m === "POST" && act === "connect") {
+          if (!BK.driveConfigured()) return fail(400, "Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Netlify first.");
+          return json({ url: BK.authUrl(url.origin, sign({ u: u.username, tv: u.tv, purpose: "gdrive", exp: Date.now() + 10 * 60e3 })) });
+        }
+        if (m === "POST" && act === "disconnect") { await BK.disconnectDrive(); return json({ ok: true }); }
+        if (m === "POST" && act === "run") {
+          try { return json(await BK.backupToDrive("manual")); } catch (e) { await BK.recordFailure(e, "manual"); return fail(502, e.message); }
+        }
+        if (m === "POST" && act === "restore") {
+          const b = await readBody(req);
+          let snap; try { snap = await BK.downloadBackup(String(b.id || "")); } catch (e) { return fail(502, e.message); }
+          return json(await BK.restore(snap, u.username));
+        }
+        if (m === "POST" && act === "import") return json(await BK.restore(await readBody(req, 5_500_000), u.username));
+        if (m === "POST" && act === "undo") return json(await BK.undoRestore(u.username));
+      }
       if (parts[1] === "settings" && m === "GET") {
         const days = []; for (let i = 0; i < 7; i++) { const d = new Date(); d.setDate(d.getDate() - i); days.push(iso(d)); }
         const usage = await Promise.all(days.map(async (d) => ({ d, ...((await settings().get("usage-" + d, { type: "json" })) || { ai: 0, cached: 0 }) })));

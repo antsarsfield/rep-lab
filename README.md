@@ -70,3 +70,18 @@ Results are cached on the server, so popular products are instant and Open Food 
 
 - **Apple Health** can't be read by a website; Apple only allows apps installed on the phone. Users type steps and active energy, or paste them from an iPhone Shortcut (steps are in the app).
 - Netlify's free tier is plenty for a handful of users: 125k function calls a month.
+
+## Weekly backups to Google Drive
+
+Every Sunday at 03:00 UTC a scheduled function saves all user data to a **Rep Lab backups** folder in your Google Drive. Two backups are kept; each new one overwrites the oldest. From the Admin page you can back up now, restore either backup, import a backup file, download the current data, and undo the last restore. A restore makes every user's device drop its local copy and reload from the server.
+
+One-time setup (Google Cloud Console, free):
+1. Go to console.cloud.google.com and create a project (e.g. "Rep Lab").
+2. **APIs & Services → Library**: enable **Google Drive API**.
+3. **Google Auth Platform** (OAuth consent screen): choose **External**, fill in the app name and your email. Under **Audience**, press **Publish app** so access doesn't expire after 7 days. The app only asks for `drive.file` (files it creates), which doesn't need Google's review.
+4. **Clients → Create client → Web application**. Add this authorised redirect URI:
+   `https://YOUR-SITE.netlify.app/api/gdrive/callback`
+5. Copy the client ID and secret into Netlify environment variables `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then redeploy.
+6. In the app: More → Admin → Backups → **Connect Google Drive**, and approve.
+
+Backups contain every user's diary, saved foods and account records (passwords are stored only as salted hashes).
