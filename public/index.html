@@ -805,8 +805,11 @@ function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()
 const LIVE_OK=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&window.isSecureContext;
 function describePane(){const A=SH.ai||{};
  if(!SAMPLE)return`<p class="empty">AI estimates aren't switched on for this site yet.</p>`;
- let h=`<label class="f" style="margin-top:12px">Describe what you ate<textarea id="mealq" rows="3" placeholder="e.g. Tesco Caesar wrap, or eggs Benedict with two eggs on two crumpets">${esc(SH.mq||'')}</textarea></label>
- <button class="btn b w" data-act="aimeal" ${A.busy?'disabled':''}>${A.busy?'Working it out…':'Estimate calories'}</button>`;
+ let h=`<div class="scanbox" style="margin-top:12px;padding:14px"><p><b>Snap your meal</b></p><p class="mute">Take a photo of your plate and the AI picks out each food and estimates the calories.</p>
+ <label class="btn w filebtn" style="margin-top:10px">${A.busy==='photo'?'Looking at your meal…':'Take a photo of your meal'}<input type="file" accept="image/*" capture="environment" id="mealphoto" aria-label="Photo of your meal" ${A.busy?'disabled':''}></label></div>
+ <label class="f" style="margin-top:14px">Or describe what you ate<textarea id="mealq" rows="3" placeholder="e.g. Tesco Caesar wrap, or eggs Benedict with two eggs on two crumpets">${esc(SH.mq||'')}</textarea></label>
+ <p class="mute" style="margin-top:4px">Tip: type a note here before taking the photo (like "large plate" or "chips fried in oil") to help it guess better.</p>
+ <button class="btn b w" data-act="aimeal" ${A.busy?'disabled':''}>${A.busy==='text'?'Working it out…':'Estimate calories'}</button>`;
  if(A.err)h+=`<p class="tip" role="alert">${esc(A.err)}</p>`;
  if(A.items&&A.items.length){const tot=A.items.reduce((a,x)=>a+(x.on?num(x.k):0),0);const n=A.items.filter(x=>x.on).length;
   h+=`<div class="card"><div class="row sp"><h3>Estimate</h3><b class="num" id="aitot">${k0(tot)} kcal</b></div>
@@ -823,11 +826,12 @@ function aiApply(i,r,setInput){const x=SH.ai.items[i];x.mult=+r.toFixed(3);if(x.
  const mc=$('#aimac'+i);if(mc)mc.textContent=`P ${x.p} · C ${x.c} · F ${x.f}`;aiTotals()}
 function aiTotals(){const A=SH.ai;if(!A||!A.items)return;const tot=A.items.reduce((a,x)=>a+(x.on?num(x.k):0),0),n=A.items.filter(x=>x.on).length;
  const t=$('#aitot');if(t)t.textContent=k0(tot)+' kcal';const b=$('#aiaddb');if(b){b.textContent=`Add ${n} item${n===1?'':'s'} · ${k0(tot)} kcal`;b.disabled=!n}}
-async function aiMeal(){const q=($('#mealq')||{}).value||'';SH.mq=q.trim();if(!SH.mq){toast('Describe the food first');return}
- SH.ai={busy:1};renderSheet();
- try{const r=await API('/ai',{method:'POST',body:{kind:'meal',text:SH.mq}});const o=parseJSON(r.text);
+async function aiPhoto(file){SH.mq=(($('#mealq')||{}).value||'').trim();SH.ai={busy:'photo'};renderSheet();
+ try{const c=await shrink(file,1280);const image=c.toDataURL('image/jpeg',.8).split(',')[1];return aiMeal({kind:'photo',image,text:SH.mq})}catch(e){SH.ai={err:'Couldn’t read that photo. Try again.'};renderSheet()}}
+async function aiMeal(body){if(!body){const q=($('#mealq')||{}).value||'';SH.mq=q.trim();if(!SH.mq){toast('Describe the food first');return}body={kind:'meal',text:SH.mq};SH.ai={busy:'text'};renderSheet()}
+ try{const r=await API('/ai',{method:'POST',body});const o=parseJSON(r.text);
   const items=((o&&o.items)||[]).map(x=>({n:String(x.name||'Item').slice(0,80),u:String(x.portion||'1 portion').slice(0,40),sg:num(x.grams)>0?Math.round(num(x.grams)):0,k:Math.round(num(x.kcal)),p:+num(x.protein).toFixed(1),c:+num(x.carbs).toFixed(1),f:+num(x.fat).toFixed(1),on:true,mult:1})).map(x=>({...x,g0:x.sg,k0:x.k,p0:x.p,c0:x.c,f0:x.f})).filter(x=>x.k>0||x.n);
-  if(!SH)return;SH.ai=items.length?{items,note:o.note?String(o.note).slice(0,200):''}:{err:'Couldn’t work that one out. Try describing it a different way.'}}
+  if(!SH)return;SH.ai=items.length?{items,note:o.note?String(o.note).slice(0,200):''}:{err:body.kind==='photo'?String((o&&o.note)||'No food found in that photo. Try again closer, in good light.').slice(0,200):'Couldn’t work that one out. Try describing it a different way.'}}
  catch(e){if(SH)SH.ai={err:e.message||'The AI service didn’t answer. Try again.'}}
  if(SH)renderSheet()}
 function scanPane(){const s=SH.scan||{};
@@ -1101,6 +1105,7 @@ document.addEventListener('change',async ev=>{const t=ev.target;
   try{const code=await decode(t.files[0]);if(code)findCode(code);else{SH.scan={msg:'No barcode found in that photo. Try again closer and in focus, or type the number.'};renderSheet()}}
   catch(e){SH.scan={msg:'Barcode reading couldn’t start here. Type the number instead.'};renderSheet()}}
  else if(t.id==='lblfile'&&t.files[0])readLabel(t.files[0]);
+ else if(t.id==='mealphoto'&&t.files[0])aiPhoto(t.files[0]);
  else if(t.id==='bkfile'&&t.files[0]){const f=t.files[0];let snap;try{snap=JSON.parse(await f.text())}catch(e){toast('That file isn’t a backup');return}
   if(!snap||snap.format!=='replab-backup'){toast('That file isn’t a Rep Lab backup');return}
   const n=Object.keys((snap.stores||{})['replab-users']||{}).length;const box=t.closest('details');const c=document.createElement('div');c.className='tip';c.innerHTML=`Backup from ${esc(fmtWhen(snap.at))} with ${n} users. This replaces all current data. <button class="btn s" style="margin-top:8px;display:block" type="button">Yes, import it</button>`;

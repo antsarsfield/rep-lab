@@ -174,6 +174,10 @@ const MEAL_PROMPT = (q) => `You estimate nutrition for a UK calorie-tracking app
 Split it into its separate foods (e.g. "eggs benedict with two eggs on two crumpets" = 2 poached eggs, 2 crumpets, hollandaise, ham or bacon if usual). If it names a specific branded product (e.g. "Tesco Caesar wrap"), give that product's typical label values as one item.
 Reply with only JSON: {"items":[{"name": short name, "portion": portion description e.g. "2 large eggs", "grams": total grams as a number, "kcal": number, "protein": grams, "carbs": grams, "fat": grams}], "note": one short sentence on any assumption}.
 Use typical UK portion sizes when amounts aren't given. Numbers only, no ranges.`;
+const PHOTO_PROMPT = (note) => `You estimate nutrition from a photo of a meal for a UK calorie-tracking app.${note ? ` The user adds: "${note}".` : ""}
+Identify each separate food or drink you can see (e.g. steak, chips, peas, sauce, a drink), and estimate its portion from the plate size and visual cues. Include sauces, oils and dressings that are visible or very likely.
+Reply with only JSON: {"items":[{"name": short name, "portion": portion description e.g. "1 medium steak", "grams": estimated grams as a number, "kcal": number, "protein": grams, "carbs": grams, "fat": grams}], "note": one short sentence on what you assumed or couldn't see}.
+If the photo doesn't show food, reply {"items":[], "note":"No food found in the photo."}. Numbers only, no ranges.`;
 let anthropic = null, gemini = null;
 const list = (...a) => [...new Set(a.filter(Boolean))];
 // Pull the JSON object out of a model reply and check it has what we need.
@@ -244,6 +248,10 @@ async function askClaude(u, b) {
     image = String(b.image || "");
     if (!/^[A-Za-z0-9+/=]+$/.test(image) || image.length > 650_000) return fail(400, "Bad image");
     prompt = LABEL_PROMPT;
+  } else if (b.kind === "photo") {
+    image = String(b.image || "");
+    if (!/^[A-Za-z0-9+/=]+$/.test(image) || image.length > 650_000) return fail(400, "Bad image");
+    prompt = PHOTO_PROMPT(String(b.text || "").replace(/"/g, "'").slice(0, 200).trim()); max = 1200;
   } else if (b.kind === "meal" || b.kind === "estimate") {
     const q = String(b.text || "").replace(/"/g, "'").slice(0, 400).trim();
     if (!q) return fail(400, "Describe the food");
@@ -261,6 +269,7 @@ async function askClaude(u, b) {
   u.aiCount++; await putUser(u); await bumpUsage("ai");
   try {
     const r = await callAI(prompt, image, max, b.kind === "label" ? "label" : "meal");
+    if (b.kind === "photo" && !(JSON.parse(r.text).items || []).length) return json({ text: r.text });
     if (cacheKey) await aiCache().setJSON(cacheKey, { text: r.text, at: Date.now(), by: r.provider });
     return json({ text: r.text });
   } catch { return fail(502, "The AI service didn't answer. Try again in a moment."); }
