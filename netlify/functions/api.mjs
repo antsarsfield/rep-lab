@@ -11,6 +11,7 @@
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
 
 const MAXAGE = 60 * 60 * 24 * 30; // 30 days
 const UNAME = /^[a-z0-9_.-]{3,32}$/;
@@ -19,12 +20,18 @@ const DOCKEY = /^(core|log-\d{4}-\d{2})$/;
 const users = () => getStore({ name: "replab-users", consistency: "strong" });
 const data = () => getStore({ name: "replab-data", consistency: "strong" });
 const products = () => getStore({ name: "replab-products", consistency: "strong" });
+const settings = () => getStore({ name: "replab-settings", consistency: "strong" });
+const aiCache = () => getStore({ name: "replab-ai-cache", consistency: "strong" });
+const DEFAULT_CFG = { userDaily: 80, siteDaily: 400 };
+async function getCfg() { return { ...DEFAULT_CFG, ...((await settings().get("config", { type: "json" })) || {}) }; }
 
 const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 const fail = (status, error) => json({ error }, status);
 const secret = () => process.env.SESSION_SECRET || "";
-const features = () => ({ ai: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_BASE_URL) });
+const hasGemini = () => !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_BASE_URL);
+const hasClaude = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_BASE_URL);
+const features = () => ({ ai: hasGemini() || hasClaude() });
 
 /* ---------- passwords and sessions ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString("hex");
@@ -165,12 +172,27 @@ const MEAL_PROMPT = (q) => `You estimate nutrition for a UK calorie-tracking app
 Split it into its separate foods (e.g. "eggs benedict with two eggs on two crumpets" = 2 poached eggs, 2 crumpets, hollandaise, ham or bacon if usual). If it names a specific branded product (e.g. "Tesco Caesar wrap"), give that product's typical label values as one item.
 Reply with only JSON: {"items":[{"name": short name, "portion": portion description e.g. "2 large eggs", "grams": total grams as a number, "kcal": number, "protein": grams, "carbs": grams, "fat": grams}], "note": one short sentence on any assumption}.
 Use typical UK portion sizes when amounts aren't given. Numbers only, no ranges.`;
-let anthropic = null;
-const MODELS = () => [process.env.AI_MODEL, "claude-haiku-5-5", "claude-sonnet-5-5"].filter(Boolean);
-async function callClaude(content, maxTokens) {
-  anthropic = anthropic || new Anthropic(); // Netlify AI Gateway injects ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL
+let anthropic = null, gemini = null;
+const list = (...a) => [...new Set(a.filter(Boolean))];
+async function viaGemini(prompt, image, maxTokens) {
+  gemini = gemini || new GoogleGenAI({}); // reads GEMINI_API_KEY (your own key) or Netlify AI Gateway's injected one
+  const parts = [{ text: prompt }];
+  if (image) parts.push({ inlineData: { mimeType: "image/jpeg", data: image } });
   let last;
-  for (const model of MODELS()) {
+  for (const model of list(process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-2.5-flash")) {
+    try {
+      const r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { responseMimeType: "application/json", maxOutputTokens: maxTokens, temperature: 0.2 } });
+      const t = typeof r.text === "function" ? r.text() : r.text;
+      if (t) return t;
+    } catch (e) { last = e; const st = e && (e.status || e.code); if (!(st === 404 || st === 400)) break; }
+  }
+  throw last || new Error("Gemini returned nothing");
+}
+async function viaClaude(prompt, image, maxTokens) {
+  anthropic = anthropic || new Anthropic(); // Netlify AI Gateway injects ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL
+  const content = image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt }] : prompt;
+  let last;
+  for (const model of list(process.env.CLAUDE_MODEL, "claude-haiku-5-5", "claude-sonnet-5-5")) {
     try {
       const msg = await anthropic.messages.create({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] });
       return (msg.content || []).map((c) => c.text || "").join("");
@@ -178,24 +200,54 @@ async function callClaude(content, maxTokens) {
   }
   throw last;
 }
+async function callAI(prompt, image, maxTokens) {
+  const order = (process.env.AI_PROVIDER || "gemini") === "claude" ? ["claude", "gemini"] : ["gemini", "claude"];
+  let last;
+  for (const p of order) {
+    if (p === "gemini" && !hasGemini()) continue;
+    if (p === "claude" && !hasClaude()) continue;
+    try { return { text: await (p === "gemini" ? viaGemini : viaClaude)(prompt, image, maxTokens), provider: p }; }
+    catch (e) { last = e; console.error("AI error", p, e && (e.status || e.code), e && e.message); if (process.env.AI_FALLBACK === "off") break; }
+  }
+  throw last || new Error("No AI provider configured");
+}
+const normText = (q) => q.toLowerCase().replace(/[^a-z0-9%.\s]/g, " ").replace(/\s+/g, " ").trim();
+const hashKey = (t) => crypto.createHash("sha256").update(t).digest("hex").slice(0, 40);
+async function bumpUsage(field) {
+  const key = "usage-" + iso(new Date());
+  const cur = (await settings().get(key, { type: "json" })) || { ai: 0, cached: 0 };
+  cur[field] = (cur[field] || 0) + 1;
+  await settings().setJSON(key, cur);
+  return cur;
+}
 async function askClaude(u, b) {
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_BASE_URL) return fail(501, "AI features aren't switched on for this site.");
-  const day = iso(new Date());
-  if (u.aiDay !== day) { u.aiDay = day; u.aiCount = 0; }
-  if (u.aiCount >= 80) return fail(429, "Daily limit for AI estimates reached. Try again tomorrow.");
-  let content, max = 500;
+  if (!features().ai) return fail(501, "AI features aren't switched on for this site.");
+  const cfg = await getCfg();
+  let prompt, image = null, max = 600, cacheKey = null;
   if (b.kind === "label") {
-    const img = String(b.image || "");
-    if (!/^[A-Za-z0-9+/=]+$/.test(img) || img.length > 650_000) return fail(400, "Bad image");
-    content = [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: LABEL_PROMPT }];
+    image = String(b.image || "");
+    if (!/^[A-Za-z0-9+/=]+$/.test(image) || image.length > 650_000) return fail(400, "Bad image");
+    prompt = LABEL_PROMPT;
   } else if (b.kind === "meal" || b.kind === "estimate") {
     const q = String(b.text || "").replace(/"/g, "'").slice(0, 400).trim();
     if (!q) return fail(400, "Describe the food");
-    content = MEAL_PROMPT(q); max = 900;
+    prompt = MEAL_PROMPT(q); max = 1000;
+    cacheKey = "meal:" + hashKey(normText(q));
+    const hit = await aiCache().get(cacheKey, { type: "json" });
+    if (hit && hit.text) { await bumpUsage("cached"); return json({ text: hit.text, cached: true }); }
   } else return fail(400, "Unknown request");
-  u.aiCount++; await putUser(u);
-  try { return json({ text: await callClaude(content, max) }); }
-  catch (e) { console.error("AI error", e && e.status, e && e.message); return fail(502, "The AI service didn't answer. Try again in a moment."); }
+  if (!cfg.userDaily) return fail(403, "AI estimates are switched off by the admin.");
+  const day = iso(new Date());
+  if (u.aiDay !== day) { u.aiDay = day; u.aiCount = 0; }
+  if (u.aiCount >= cfg.userDaily) return fail(429, `You've used today's ${cfg.userDaily} AI estimates. Try again tomorrow, or type it in.`);
+  const usage = (await settings().get("usage-" + day, { type: "json" })) || { ai: 0 };
+  if (cfg.siteDaily && usage.ai >= cfg.siteDaily) return fail(429, "The app has hit today's AI limit. Try again tomorrow, or type it in.");
+  u.aiCount++; await putUser(u); await bumpUsage("ai");
+  try {
+    const r = await callAI(prompt, image, max);
+    if (cacheKey && /"items"\s*:\s*\[\s*\{/.test(r.text)) await aiCache().setJSON(cacheKey, { text: r.text, at: Date.now(), by: r.provider });
+    return json({ text: r.text });
+  } catch { return fail(502, "The AI service didn't answer. Try again in a moment."); }
 }
 
 /* ---------- router ---------- */
@@ -272,6 +324,18 @@ export default async (req) => {
 
     if (parts[0] === "admin") {
       if (u.role !== "admin") return fail(403, "Admins only");
+      if (parts[1] === "settings" && m === "GET") {
+        const days = []; for (let i = 0; i < 7; i++) { const d = new Date(); d.setDate(d.getDate() - i); days.push(iso(d)); }
+        const usage = await Promise.all(days.map(async (d) => ({ d, ...((await settings().get("usage-" + d, { type: "json" })) || { ai: 0, cached: 0 }) })));
+        return json({ config: await getCfg(), usage, provider: hasGemini() ? (process.env.GEMINI_API_KEY && !process.env.GOOGLE_GEMINI_BASE_URL ? "Gemini (your key)" : "Gemini") : hasClaude() ? "Claude" : "none" });
+      }
+      if (parts[1] === "settings" && m === "PUT") {
+        const b = await readBody(req);
+        const n = (v, max) => Math.max(0, Math.min(max, Math.round(num(v))));
+        const cfg = { ...(await getCfg()), userDaily: n(b.userDaily, 10000), siteDaily: n(b.siteDaily, 100000) };
+        await settings().setJSON("config", cfg);
+        return json({ config: cfg });
+      }
       if (parts[1] === "users" && parts.length === 2 && m === "GET") {
         const { blobs } = await users().list({ prefix: "u:" });
         const list = (await Promise.all(blobs.map((b) => users().get(b.key, { type: "json" })))).filter(Boolean);

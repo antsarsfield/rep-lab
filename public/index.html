@@ -774,18 +774,27 @@ async function startSession(me){ME=me.user;FEAT=me.features||{};SAMPLE=!!FEAT.ai
 async function boot(){try{const me=await API('/me',{quiet:true});startSession(me)}catch(e){showLogin(e.status===401?'':'Can’t reach the server. Check your connection and refresh.')}}
 
 /* ---------- Admin ---------- */
-let ADM=null,VIEW=null,OWN=null;
+let ADM=null,ADMSET=null,VIEW=null,OWN=null;
 const ago=t=>{if(!t)return'never';const m=Math.round((Date.now()-t)/6e4);if(m<2)return'just now';if(m<60)return m+' min ago';const h=Math.round(m/60);if(h<36)return h+' h ago';return Math.round(h/24)+' days ago'};
 function vAdmin(){if(!ME||ME.role!=='admin')return band('<h1>Admins only</h1>');
+ if(!ADMSET){ADMSET={loading:1};API('/admin/settings').then(r=>{ADMSET=r;if(tab==='admin')render()}).catch(()=>{ADMSET={err:1}})}
  if(!ADM){API('/admin/users').then(r=>{ADM=r.users.sort((a,b)=>(b.lastSeen||0)-(a.lastSeen||0));if(tab==='admin')render()}).catch(e=>toast(e.message));}
  const us=ADM||[];const active=us.filter(u=>u.lastSeen>Date.now()-7*dayMs).length;
  return band(`<p class="lbl">${us.length} users · ${active} active this week</p><h1>Admin</h1>`)+`<div class="wrap">
  <form class="card" id="newuser"><h2>Add a user</h2><div class="g2"><label class="f">Username<input name="username" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="e.g. sam" required></label><label class="f">Password<input name="password" type="text" autocomplete="new-password" placeholder="8+ characters" required></label></div>
  <label class="row" style="margin-top:12px;gap:8px"><input type="checkbox" name="admin"> Make this user an admin</label><button class="btn w b" type="submit">Create user</button><p class="mute" style="margin-top:6px">Send them the username and password yourself. They can change the password under More.</p></form>
+ ${aiCard()}
  ${ADM?us.map(u=>`<article class="card"><div class="row sp"><div><h3>${esc(u.username)}${u.role==='admin'?' <span class="pill">admin</span>':''}${u.disabled?' <span class="pill r">disabled</span>':''}</h3><p class="mute">Last active ${ago(u.lastSeen)}</p></div><button class="btn b s" data-act="viewas" data-u="${esc(u.username)}">View</button></div>
  <div class="g3" style="margin-top:10px"><div class="stat"><b>${u.today?k0(u.today):'–'}</b><span class="mute">kcal today</span></div><div class="stat"><b>${u.avg7?k0(u.avg7):'–'}</b><span class="mute">avg / day (7d)</span></div><div class="stat"><b>${u.logged7}/7</b><span class="mute">days logged</span></div></div>
  <p class="mute" style="margin-top:8px">Limit ${u.goal?k0(u.goal)+' kcal':'–'} · weight ${u.weight?esc(u.weight)+' kg':'–'} · ${u.foods} saved foods · ${u.workouts} workouts</p>
  ${u.username===ME.username?'':`<div class="row" style="margin-top:8px"><button class="btn g s" data-act="admpw" data-u="${esc(u.username)}">Reset password</button><button class="btn g s" data-act="admdis" data-u="${esc(u.username)}" data-v="${u.disabled?0:1}">${u.disabled?'Enable':'Disable'}</button><button class="btn g s" data-act="admrole" data-u="${esc(u.username)}" data-v="${u.role==='admin'?'user':'admin'}">${u.role==='admin'?'Remove admin':'Make admin'}</button><button class="btn g s" data-act="admdel" data-u="${esc(u.username)}">Delete</button></div>`}</article>`).join(''):'<p class="empty">Loading users…</p>'}</div>`}
+function aiCard(){const A=ADMSET;if(!A||A.loading)return'<div class="card"><h2>AI estimates</h2><p class="mute">Loading…</p></div>';if(A.err)return'';
+ const t=A.usage[0]||{ai:0,cached:0};const wk=A.usage.reduce((a,x)=>({ai:a.ai+(x.ai||0),c:a.c+(x.cached||0)}),{ai:0,c:0});
+ return`<form class="card" id="aicfg"><div class="row sp"><h2>AI estimates</h2><span class="pill">${esc(A.provider)}</span></div>
+ <div class="g3" style="margin-top:10px"><div class="stat"><b>${t.ai||0}</b><span class="mute">AI calls today</span></div><div class="stat"><b>${t.cached||0}</b><span class="mute">From cache today</span></div><div class="stat"><b>${wk.ai}</b><span class="mute">AI calls (7 days)</span></div></div>
+ <p class="mute" style="margin-top:8px">Cached answers are free: once anyone estimates a food, everyone gets it instantly. ${wk.c} answers came from the cache this week.</p>
+ <div class="g2"><label class="f">Per user per day<input name="userDaily" inputmode="numeric" value="${esc(A.config.userDaily)}"></label><label class="f">Whole app per day<input name="siteDaily" inputmode="numeric" value="${esc(A.config.siteDaily)}"></label></div>
+ <p class="mute" style="margin-top:6px">0 per user switches AI off. 0 for the whole app means no overall cap. Cached answers don't count.</p><button class="btn b w" type="submit">Save limits</button></form>`}
 async function viewAs(name){try{const r=await API('/admin/users/'+encodeURIComponent(name)+'/data');OWN={S,LOG};VIEW=name;S=null;LOG={};
   const d=r.docs||{};if(d.core&&d.core.s)S=d.core.s;for(const k in d)if(k.startsWith('log-'))LOG[k.slice(4)]={u:d[k].u,days:d[k].days||{},act:d[k].act||{}};norm();S.draft=null;cur=today();location.hash='history';render()}
  catch(e){toast(e.message)}}
@@ -902,6 +911,7 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
  if(f.id==='loginf'){const bt=f.querySelector('button');bt.disabled=true;try{const me=await API('/login',{method:'POST',body:{username:o.username,password:o.password}});startSession(me)}catch(e){showLogin(e.message)}return}
  if(VIEW){toast('Read only while viewing '+VIEW);return}
  if(f.id==='pwf'){try{await API('/password',{method:'POST',body:{current:o.current,next:o.next}});f.reset();toast('Password updated')}catch(e){toast(e.message)}return}
+ if(f.id==='aicfg'){try{const r=await API('/admin/settings',{method:'PUT',body:{userDaily:o.userDaily,siteDaily:o.siteDaily}});ADMSET.config=r.config;toast('AI limits saved');render()}catch(e){toast(e.message)}return}
  if(f.id==='newuser'){try{await API('/admin/users',{method:'POST',body:{username:o.username,password:o.password,role:o.admin?'admin':'user'}});toast('Created '+o.username.toLowerCase());ADM=null;render()}catch(e){toast(e.message)}return}
  if(f.id==='mf'){const k=num(o.k);if(!o.n||!(k>=0)||o.k===''){toast('Add a name and calories');return}
   const v={n:o.n.slice(0,80),u:(o.u||'1 serving').slice(0,40),k,p:num(o.p),c:num(o.c),f:num(o.f),sg:num(o.sg)>0?num(o.sg):0,pk:num(o.pk)>0?num(o.pk):0,su:(SH.pre&&SH.pre.su)||'g',bc:String(o.bc||'').replace(/\D/g,'')};
