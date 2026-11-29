@@ -247,6 +247,15 @@ th{font-weight:500}
 .scm{width:20px;height:20px;border-radius:50%;background:#ff453a;color:#fff;display:inline-grid;place-items:center;font-weight:700;margin-right:6px}
 .scr>.scm+*{margin-right:auto}
 .gimg{display:block;width:100%;max-width:340px;height:auto;margin-top:8px;border-radius:14px;border:1px solid var(--line)}
+
+.aiwait{position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:12px 14px;z-index:25;box-shadow:0 12px 40px rgb(0 0 0 / .3);display:none}
+.aiwait.on{display:block}
+.aiwait b{display:block;font-weight:600;font-size:15px;line-height:1.3}
+.aiwtrack{height:6px;border-radius:99px;background:var(--line);margin-top:8px;overflow:hidden}
+#aiwbar{height:100%;width:0;background:var(--blue);border-radius:99px;transition:width .25s linear}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--blue);animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.5s}}
 </style>
 </head>
 <body>
@@ -255,6 +264,7 @@ th{font-weight:500}
 <main id="app"></main>
 <div class="shade" id="shade" data-act="close"></div>
 <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Food"></section>
+<div id="aiwait" class="aiwait" role="status" aria-live="polite"><div class="row sp" style="flex-wrap:nowrap;gap:12px"><span class="spin" aria-hidden="true"></span><div style="flex:1;min-width:0"><b id="aiwmsg">Working it out…</b><div class="aiwtrack"><div id="aiwbar"></div></div></div><span id="aiwsec" class="num mute">0s</span><button class="btn g s" data-act="aicancel">Cancel</button></div></div>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Undo</button></div>
 <script>
 {
@@ -1151,10 +1161,10 @@ function aiTotals(){const A=SH.ai;if(!A||!A.items)return;const tot=A.items.reduc
 async function aiPhoto(file){SH.mq=(($('#mealq')||{}).value||'').trim();SH.ai={busy:'photo'};renderSheet();
  try{const c=await shrink(file,1280);const image=c.toDataURL('image/jpeg',.8).split(',')[1];return aiMeal({kind:'photo',image,text:SH.mq})}catch(e){SH.ai={err:'Couldn’t read that photo. Try again.'};renderSheet()}}
 async function aiMeal(body){if(!body){const q=($('#mealq')||{}).value||'';SH.mq=q.trim();if(!SH.mq){toast('Describe the food first');return}body={kind:'meal',text:SH.mq};SH.ai={busy:'text'};renderSheet()}
- try{const r=await API('/ai',{method:'POST',body});const o=parseJSON(r.text);
+ try{const r=await aiCall(body,body.kind==='photo'?'Looking at your meal…':'Working out the calories…');const o=parseJSON(r.text);
   const items=((o&&o.items)||[]).map(x=>({n:String(x.name||'Item').slice(0,80),u:String(x.portion||'1 portion').slice(0,40),sg:num(x.grams)>0?Math.round(num(x.grams)):0,k:Math.round(num(x.kcal)),p:+num(x.protein).toFixed(1),c:+num(x.carbs).toFixed(1),f:+num(x.fat).toFixed(1),on:true,mult:1})).map(x=>({...x,g0:x.sg,k0:x.k,p0:x.p,c0:x.c,f0:x.f})).filter(x=>x.k>0||x.n);
   if(!SH)return;SH.ai=items.length?{items,note:o.note?String(o.note).slice(0,200):''}:{err:body.kind==='photo'?String((o&&o.note)||'No food found in that photo. Try again closer, in good light.').slice(0,200):'Couldn’t work that one out. Try describing it a different way.'}}
- catch(e){if(SH)SH.ai={err:e.message||'The AI service didn’t answer. Try again.'}}
+ catch(e){if(SH)SH.ai=e.cancelled?{}:{err:e.message||'The AI service didn’t answer. Try again.'}}
  if(SH)renderSheet()}
 function scanPane(){const s=SH.scan||{};
  if(s.busy)return`<div class="scanbox"><p><b>${esc(s.busy)}</b></p></div>`;
@@ -1207,18 +1217,39 @@ async function startLive(){SH.scan={live:true};renderSheet();const v=$('#vid');
 function parseJSON(t){const m=String(t||'').match(/\{[\s\S]*\}/);if(!m)return null;try{return JSON.parse(m[0])}catch(e){return null}}
 function fromAI(o,extra){if(!o||o.error)return null;return{n:String(o.name||'').slice(0,80),u:String(o.serving||'1 serving').slice(0,40),k:Math.round(num(o.kcal)),p:+num(o.protein).toFixed(1),c:+num(o.carbs).toFixed(1),f:+num(o.fat).toFixed(1),sg:num(o.serving_grams)>0?num(o.serving_grams):0,...extra}}
 /* ---------- Server API ---------- */
-async function API(path,opt={}){const r=await fetch('/api'+path,{method:opt.method||'GET',headers:{'content-type':'application/json','x-requested-with':'replab','x-epoch':String(EPOCH)},body:opt.body!==undefined?JSON.stringify(opt.body):undefined,credentials:'same-origin'});
+async function API(path,opt={}){const r=await fetch('/api'+path,{method:opt.method||'GET',headers:{'content-type':'application/json','x-requested-with':'replab','x-epoch':String(EPOCH)},body:opt.body!==undefined?JSON.stringify(opt.body):undefined,credentials:'same-origin',signal:opt.signal});
  let j=null;try{j=await r.json()}catch(e){}if(!r.ok){const e=new Error((j&&j.error)||('Error '+r.status));e.status=r.status;e.data=j;if(r.status===401&&ME&&!opt.quiet){ME=null;showLogin('Your session ended. Please log in again.')}throw e}return j}
+
+/* ---------- AI with up to 60 s of retries and a visible progress panel ---------- */
+const AI_MAX_MS=60000;let AIRUN=null;
+function aiWaitMsg(r){const s=(Date.now()-r.t0)/1000;
+ if(s>48)return'Nearly out of time…';if(r.attempt>1)return`Taking longer than usual. Trying again…`;
+ if(s>18)return'Still working. Busy plates take a bit longer…';if(s>8)return'Still thinking…';return r.label}
+function aiWaitDraw(){const r=AIRUN,el=$('#aiwait');if(!el)return;if(!r){el.classList.remove('on');return}
+ const ms=Date.now()-r.t0;el.classList.add('on');
+ $('#aiwmsg').textContent=aiWaitMsg(r);$('#aiwsec').textContent=Math.floor(ms/1000)+'s';$('#aiwbar').style.width=Math.min(100,ms/AI_MAX_MS*100)+'%'}
+async function aiCall(body,label){if(AIRUN){const e=new Error('Already working on one. Wait for it to finish.');throw e}
+ const r={t0:Date.now(),attempt:1,label:label||'Working it out…',ctrl:null,cancel:false};AIRUN=r;aiWaitDraw();const tick=setInterval(aiWaitDraw,250);
+ try{for(;;){const left=AI_MAX_MS-(Date.now()-r.t0);
+   if(left<6000){const e=new Error('The AI didn’t answer within a minute. Try again, or describe it more simply.');throw e}
+   r.ctrl=new AbortController();const hard=setTimeout(()=>r.ctrl.abort(),Math.min(29000,left));
+   try{return await API('/ai',{method:'POST',body:{...body,budget:Math.min(24000,left-2000)},signal:r.ctrl.signal})}
+   catch(e){if(r.cancel){const c=new Error('Cancelled');c.cancelled=true;throw c}
+    const retry=e.name==='AbortError'||e.status===502||e.status===503||e.status===504||e instanceof TypeError;
+    if(!retry)throw e;r.attempt++;await new Promise(x=>setTimeout(x,800))}
+   finally{clearTimeout(hard)}}}
+ finally{clearInterval(tick);AIRUN=null;aiWaitDraw()}}
+function aiCancel(){if(AIRUN){AIRUN.cancel=true;AIRUN.ctrl&&AIRUN.ctrl.abort()}}
 let ME=null,FEAT={},EPOCH=0;
 async function readLabel(file){if(!SAMPLE_IMG)return;SH.scan=Object.assign(SH.scan||{},{msg:'Reading the label…'});renderSheet();
  try{const c=await shrink(file,1400);const data=c.toDataURL('image/jpeg',.82).split(',')[1];
-  const r=await API('/ai',{method:'POST',body:{kind:'label',image:data}});const o=fromAI(parseJSON(r.text),{bc:SH.scan.code||''});
+  const r=await aiCall({kind:'label',image:data},'Reading the label…');const o=fromAI(parseJSON(r.text),{bc:SH.scan.code||''});
   if(!o||!o.k){SH.scan.msg='Couldn’t read calories from that photo. Try again closer, or type them in.';renderSheet();return}
   SH.pre=o;SH.tab='manual';SH.scan={};renderSheet();toast('Label read. Check the numbers, then continue.')}
- catch(e){SH.scan.msg=(e&&e.message)||'Label reading isn’t available right now. Type the numbers in instead.';renderSheet()}}
+ catch(e){if(!SH)return;SH.scan.msg=e&&e.cancelled?'':(e&&e.message)||'Label reading isn’t available right now. Type the numbers in instead.';renderSheet()}}
 async function estimate(q){if(!SAMPLE||!q)return;const b=document.querySelector('[data-act=estimate]');if(b){b.disabled=true;b.textContent='Estimating…'}
- try{const r=await API('/ai',{method:'POST',body:{kind:'estimate',text:q}});const o=fromAI(parseJSON(r.text),{est:1});if(!o||!o.k)throw 0;SH.pre=o;renderSheet()}
- catch(e){toast('Couldn’t estimate that one');renderSheet()}}
+ try{const r=await aiCall({kind:'estimate',text:q},'Estimating…');const o=fromAI(parseJSON(r.text),{est:1});if(!o||!o.k)throw 0;SH.pre=o;renderSheet()}
+ catch(e){if(!(e&&e.cancelled))toast(e&&e.message&&e.message!=='0'?e.message:'Couldn’t estimate that one');if(SH)renderSheet()}}
 function shareFood(f){if(!f.bc||VIEW)return;API('/food',{method:'POST',body:{bc:f.bc,n:f.n,u:f.u,sg:f.sg,su:f.su,pk:f.pk,k:f.k,p:f.p,c:f.c,f:f.f}}).catch(()=>{})}
 
 /* ---------- Sync with the server ---------- */
@@ -1325,6 +1356,7 @@ function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.creat
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,i=+b.dataset.i,j=+b.dataset.j;
  if(VIEW&&!VIEW_OK.has(a)){ev.preventDefault();toast('Read only while viewing '+VIEW);return}
  if(a==='exitview'){exitView();return}
+ if(a==='aicancel'){aiCancel();return}
  if(a==='pushon'){pushOn();return}
  if(a==='pushoff'){pushOff();return}
  if(a==='pushtest'){API('/push/test',{method:'POST'}).then(()=>toast('Test sent. It may take a few seconds.')).catch(e=>toast(e.message));return}
@@ -1369,10 +1401,10 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  else if(a==='recdel'){SH.r.ing.splice(i,1);renderSheet()}
  else if(a==='recpick'){const f=S.foods.find(x=>x.id===b.dataset.id);if(!f)return;SH.r.ing.push({n:f.n,u:f.u,q:1,k0:num(f.k),p0:num(f.p),c0:num(f.c),f0:num(f.f)});SH.sub='';renderSheet();toast('Added '+f.n)}
  else if(a==='recaigo'){const t=(($('#recai')||{}).value||'').trim();SH.aiq=t;if(!t){toast('Describe the ingredients first');return}SH.busy=1;renderSheet();
-  API('/ai',{method:'POST',body:{kind:'meal',text:t}}).then(r=>{const o=parseJSON(r.text);const it=((o&&o.items)||[]).filter(x=>num(x.kcal)>0);if(!SH||SH.mode!=='recipe')return;
+  aiCall({kind:'meal',text:t},'Working out the ingredients…').then(r=>{const o=parseJSON(r.text);const it=((o&&o.items)||[]).filter(x=>num(x.kcal)>0);if(!SH||SH.mode!=='recipe')return;
    if(!it.length)throw new Error('Couldn’t work those out. Try listing them with amounts.');
    it.forEach(x=>SH.r.ing.push({n:String(x.name||'Item').slice(0,80),u:String(x.portion||(num(x.grams)?Math.round(num(x.grams))+' g':'1 portion')).slice(0,40),q:1,k0:Math.round(num(x.kcal)),p0:+num(x.protein).toFixed(1),c0:+num(x.carbs).toFixed(1),f0:+num(x.fat).toFixed(1)}));
-   SH.busy=0;SH.sub='';SH.aiq='';renderSheet();toast('Added '+it.length+' ingredient'+(it.length===1?'':'s'))}).catch(e=>{if(SH){SH.busy=0;renderSheet()}toast(e.message||'The AI service didn’t answer. Try again.')})}
+   SH.busy=0;SH.sub='';SH.aiq='';renderSheet();toast('Added '+it.length+' ingredient'+(it.length===1?'':'s'))}).catch(e=>{if(SH){SH.busy=0;renderSheet()}if(!e.cancelled)toast(e.message||'The AI service didn’t answer. Try again.')})}
  else if(a==='recsave'){const r=SH.r;const n=(r.n||'').trim();const y=Math.round(num(r.y));if(!n){toast('Give the recipe a name');return}if(!(y>=1&&y<=100)){toast('Servings must be between 1 and 100');return}if(!r.ing.length){toast('Add at least one ingredient');return}
   const t=recTot(r);const v={n:n.slice(0,80),u:'1 serving',k:Math.round(t.k/y),p:+(t.p/y).toFixed(1),c:+(t.c/y).toFixed(1),f:+(t.f/y).toFixed(1),sg:0,su:'g',pk:0,bc:'',rec:{y,ing:r.ing.map(x=>({n:x.n,u:x.u,q:num(x.q)||0,k0:x.k0,p0:x.p0,c0:x.c0,f0:x.f0}))}};
   const ex=SH.id&&S.foods.find(x=>x.id===SH.id);if(ex)Object.assign(ex,v);else S.foods.push({id:rid(),...v,uses:0,last:Date.now()});saveCore();closeSheet();render();toast('Recipe saved: '+v.k+' kcal per serving')}

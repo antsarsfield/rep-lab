@@ -235,9 +235,9 @@ async function viaClaude(prompt, image, maxTokens, kind, deadline) {
   }
   throw last;
 }
-async function callAI(prompt, image, maxTokens, kind) {
+async function callAI(prompt, image, maxTokens, kind, budget) {
   const order = (process.env.AI_PROVIDER || "gemini") === "claude" ? ["claude", "gemini"] : ["gemini", "claude"];
-  const deadline = Date.now() + AI_BUDGET_MS;
+  const deadline = Date.now() + Math.min(AI_BUDGET_MS, Math.max(8000, num(budget) || AI_BUDGET_MS));
   let last;
   for (const p of order) {
     if (p === "gemini" && !hasGemini()) continue;
@@ -287,7 +287,7 @@ async function askClaude(u, b) {
   if (cfg.siteDaily && usage.ai >= cfg.siteDaily) return fail(429, "The app has hit today's AI limit. Try again tomorrow, or type it in.");
   u.aiCount++; await putUser(u); await bumpUsage("ai");
   try {
-    const r = await callAI(prompt, image, max, b.kind === "label" ? "label" : "meal");
+    const r = await callAI(prompt, image, max, b.kind === "label" ? "label" : "meal", b.budget);
     if (b.kind === "photo" && !(JSON.parse(r.text).items || []).length) return json({ text: r.text });
     if (cacheKey) await aiCache().setJSON(cacheKey, { text: r.text, at: Date.now(), by: r.provider });
     return json({ text: r.text });
