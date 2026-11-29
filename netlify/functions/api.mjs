@@ -1,0 +1,304 @@
+// Rep Lab API: one Netlify Function that handles every /api/* request.
+// Storage: Netlify Blobs (no external database needed).
+// Required environment variables (Netlify > Site configuration > Environment variables):
+//   SESSION_SECRET   long random string (32+ characters) used to sign login cookies
+//   ADMIN_USERNAME   your admin username (created on your first login)
+//   ADMIN_PASSWORD   your first admin password (change it in the app afterwards)
+// Optional:
+//   ANTHROPIC_API_KEY  enables "photo the nutrition label" and "describe a food" estimates
+//   AI_MODEL           Claude model for those features (default claude-haiku-5-5)
+//   OFF_CONTACT        email shown to Open Food Facts in the User-Agent header
+import { getStore } from "@netlify/blobs";
+import crypto from "node:crypto";
+
+const MAXAGE = 60 * 60 * 24 * 30; // 30 days
+const UNAME = /^[a-z0-9_.-]{3,32}$/;
+const DOCKEY = /^(core|log-\d{4}-\d{2})$/;
+
+const users = () => getStore({ name: "replab-users", consistency: "strong" });
+const data = () => getStore({ name: "replab-data", consistency: "strong" });
+const products = () => getStore({ name: "replab-products", consistency: "strong" });
+
+const json = (body, status = 200, headers = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
+const fail = (status, error) => json({ error }, status);
+const secret = () => process.env.SESSION_SECRET || "";
+const features = () => ({ ai: !!process.env.ANTHROPIC_API_KEY });
+
+/* ---------- passwords and sessions ---------- */
+const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString("hex");
+function newCreds(pw) { const salt = crypto.randomBytes(16).toString("hex"); return { salt, hash: hashPw(pw, salt) }; }
+function checkPw(u, pw) {
+  const a = Buffer.from(hashPw(pw, u.salt), "hex"), b = Buffer.from(u.hash, "hex");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function safeEq(a, b) {
+  const x = crypto.createHash("sha256").update(String(a)).digest(), y = crypto.createHash("sha256").update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+}
+function sign(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return body + "." + crypto.createHmac("sha256", secret()).update(body).digest("base64url");
+}
+function verify(tok) {
+  if (!tok || !secret()) return null;
+  const [body, mac] = tok.split(".");
+  if (!body || !mac) return null;
+  const exp = crypto.createHmac("sha256", secret()).update(body).digest("base64url");
+  if (exp.length !== mac.length || !crypto.timingSafeEqual(Buffer.from(exp), Buffer.from(mac))) return null;
+  try { const p = JSON.parse(Buffer.from(body, "base64url").toString()); return p.exp > Date.now() ? p : null; } catch { return null; }
+}
+function readCookie(req, name) {
+  for (const part of (req.headers.get("cookie") || "").split(/;\s*/)) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i) === name) return decodeURIComponent(part.slice(i + 1));
+  }
+  return null;
+}
+function sessionCookie(req, tok) {
+  const secure = new URL(req.url).protocol === "https:" ? "; Secure" : "";
+  return `rl_session=${tok || ""}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${tok ? MAXAGE : 0}${secure}`;
+}
+const issue = (u) => sign({ u: u.username, tv: u.tv, exp: Date.now() + MAXAGE * 1000 });
+const getUser = async (name) => (name ? await users().get("u:" + name, { type: "json" }) : null);
+const putUser = (u) => users().setJSON("u:" + u.username, u);
+const pub = (u) => ({ username: u.username, role: u.role });
+
+async function auth(req) {
+  const p = verify(readCookie(req, "rl_session"));
+  if (!p) return null;
+  const u = await getUser(p.u);
+  if (!u || u.disabled || u.tv !== p.tv) return null;
+  if (!u.lastSeen || Date.now() - u.lastSeen > 5 * 60e3) { u.lastSeen = Date.now(); await putUser(u); }
+  return u;
+}
+async function readBody(req, limit = 700_000) {
+  const t = await req.text();
+  if (t.length > limit) throw Object.assign(new Error("Request too large"), { status: 413 });
+  try { return t ? JSON.parse(t) : {}; } catch { throw Object.assign(new Error("Invalid JSON"), { status: 400 }); }
+}
+
+/* ---------- per-user documents ---------- */
+async function userDocs(name) {
+  const st = data();
+  const { blobs } = await st.list({ prefix: name + "/" });
+  const out = {};
+  await Promise.all(blobs.map(async (b) => { out[b.key.slice(name.length + 1)] = await st.get(b.key, { type: "json" }); }));
+  return out;
+}
+async function deleteUserDocs(name) {
+  const st = data();
+  const { blobs } = await st.list({ prefix: name + "/" });
+  await Promise.all(blobs.map((b) => st.delete(b.key)));
+}
+const dayK = (arr) => (arr || []).reduce((a, e) => a + (+e.k || 0) * (+e.s || 0), 0);
+const iso = (d) => d.toISOString().slice(0, 10);
+async function userStats(u) {
+  const st = data(), now = new Date();
+  const months = [iso(now).slice(0, 7), iso(new Date(now.getFullYear(), now.getMonth() - 1, 15)).slice(0, 7)];
+  const [core, ...logs] = await Promise.all([st.get(u.username + "/core", { type: "json" }), ...months.map((m) => st.get(`${u.username}/log-${m}`, { type: "json" }))]);
+  const days = Object.assign({}, ...logs.filter(Boolean).map((l) => l.days || {}));
+  const last7 = []; for (let i = 0; i < 7; i++) { const d = new Date(now); d.setDate(d.getDate() - i); last7.push(iso(d)); }
+  const logged = last7.filter((d) => (days[d] || []).length);
+  const S = (core && core.s) || {};
+  const goals = [...(S.goals || [])].sort((a, b) => (a.from < b.from ? -1 : 1));
+  const bw = [...(S.bw || [])].sort((a, b) => (a.d < b.d ? -1 : 1));
+  return {
+    username: u.username, role: u.role, disabled: !!u.disabled, created: u.created || 0, lastSeen: u.lastSeen || 0,
+    today: Math.round(dayK(days[last7[0]])), logged7: logged.length,
+    avg7: logged.length ? Math.round(logged.reduce((a, d) => a + dayK(days[d]), 0) / logged.length) : 0,
+    goal: goals.length ? goals[goals.length - 1].k : null, weight: bw.length ? bw[bw.length - 1].w : null,
+    foods: (S.foods || []).length, workouts: (S.sessions || []).length,
+  };
+}
+
+/* ---------- barcode lookup (shared cache + Open Food Facts) ---------- */
+const num = (v) => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+function parseOFF(code, P) {
+  const n = P.nutriments || {};
+  const g = (k) => (n[k] != null && Number.isFinite(+n[k]) ? +n[k] : null);
+  const sq = num(P.serving_quantity);
+  let k100 = g("energy-kcal_100g");
+  if (k100 == null && g("energy_100g") != null) k100 = g("energy_100g") / 4.184;
+  if (k100 == null && g("energy-kcal_serving") != null && sq) k100 = (g("energy-kcal_serving") / sq) * 100;
+  if (k100 == null) return null;
+  const name = String(P.product_name_en || P.product_name || "Unnamed product").trim();
+  const brand = String(P.brands || "").split(",")[0].trim();
+  const sg = sq > 0 ? sq : 100, su = /ml/i.test(P.serving_quantity_unit || P.serving_size || "") ? "ml" : "g", f = sg / 100;
+  const r1 = (x) => Math.round(x * 10) / 10;
+  return {
+    n: (brand && !name.toLowerCase().includes(brand.toLowerCase()) ? brand + " " : "") + name,
+    u: sq > 0 ? String(P.serving_size || `${sg} ${su}`).slice(0, 40) : `100 ${su}`, sg, su,
+    k: Math.round(k100 * f), p: r1((g("proteins_100g") || 0) * f), c: r1((g("carbohydrates_100g") || 0) * f), f: r1((g("fat_100g") || 0) * f),
+    bc: code, src: "off", at: Date.now(),
+  };
+}
+async function lookup(code) {
+  const st = products();
+  const hit = await st.get(code, { type: "json" });
+  if (hit && hit.k != null) return { food: hit, cached: true };
+  if (hit && hit.none && Date.now() - hit.at < 3 * 864e5) return { none: true };
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments`, {
+      headers: { "User-Agent": `RepLab/1.0 (${process.env.OFF_CONTACT || "personal calorie tracker"})` }, signal: ctl.signal,
+    });
+    if (r.status === 404) { await st.setJSON(code, { none: true, at: Date.now() }); return { none: true }; }
+    if (!r.ok) return { error: true };
+    const j = await r.json();
+    const food = j.status === 1 && j.product ? parseOFF(code, j.product) : null;
+    if (!food) { await st.setJSON(code, { none: true, at: Date.now() }); return { none: true }; }
+    await st.setJSON(code, food);
+    return { food };
+  } catch { return { error: true }; } finally { clearTimeout(t); }
+}
+function cleanFood(b, by) {
+  const s = (v, n) => String(v ?? "").slice(0, n);
+  return { n: s(b.n, 80), u: s(b.u, 40) || "1 serving", sg: num(b.sg) > 0 ? num(b.sg) : 0, su: b.su === "ml" ? "ml" : "g",
+    k: Math.round(num(b.k)), p: num(b.p), c: num(b.c), f: num(b.f), bc: String(b.bc || "").replace(/\D/g, ""), src: "user", by, at: Date.now() };
+}
+
+/* ---------- Claude (optional) ---------- */
+const LABEL_PROMPT = 'You read food packaging nutrition labels (UK/EU style). From the photo, reply with only JSON: {"name": product name if visible else "", "serving": serving description such as "1 bar" or "100g", "serving_grams": weight of that serving in g or ml as a number, "kcal": kilocalories for that serving, "protein": grams, "carbs": grams, "fat": grams}. Prefer the per-serving or per-pack column when present; otherwise use per 100g with serving "100g". Use kcal, never kJ. If you cannot read a nutrition table, reply {"error":"short reason"}.';
+async function askClaude(u, b) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return fail(501, "AI features are not set up on this server.");
+  const day = iso(new Date());
+  if (u.aiDay !== day) { u.aiDay = day; u.aiCount = 0; }
+  if (u.aiCount >= 60) return fail(429, "Daily limit for label reading reached.");
+  let content;
+  if (b.kind === "label") {
+    const img = String(b.image || "");
+    if (!/^[A-Za-z0-9+/=]+$/.test(img) || img.length > 650_000) return fail(400, "Bad image");
+    content = [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: LABEL_PROMPT }];
+  } else if (b.kind === "estimate") {
+    const q = String(b.text || "").replace(/"/g, "'").slice(0, 200);
+    if (!q) return fail(400, "Describe the food");
+    content = `Estimate the nutrition of this food as typically sold or served in the UK: "${q}". Reply with only JSON: {"name": short name, "serving": the portion you assumed e.g. "1 roll", "serving_grams": its weight in g as a number, "kcal": number, "protein": grams, "carbs": grams, "fat": grams}.`;
+  } else return fail(400, "Unknown request");
+  u.aiCount++; await putUser(u);
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: process.env.AI_MODEL || "claude-haiku-5-5", max_tokens: 400, messages: [{ role: "user", content }] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return fail(502, "Claude request failed");
+  return json({ text: (j.content || []).map((c) => c.text || "").join("") });
+}
+
+/* ---------- router ---------- */
+export default async (req) => {
+  try {
+    const url = new URL(req.url);
+    const parts = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+    const m = req.method;
+    if (m !== "GET" && req.headers.get("x-requested-with") !== "replab") return fail(403, "Missing request header");
+
+    if (parts[0] === "login" && m === "POST") {
+      if (secret().length < 16) return fail(500, "Server not set up: add SESSION_SECRET (16+ characters) in Netlify, then redeploy.");
+      const b = await readBody(req);
+      const name = String(b.username || "").trim().toLowerCase(), pw = String(b.password || "");
+      let u = UNAME.test(name) ? await getUser(name) : null;
+      const adminName = (process.env.ADMIN_USERNAME || "").trim().toLowerCase();
+      if (!u && adminName && name === adminName && process.env.ADMIN_PASSWORD && safeEq(pw, process.env.ADMIN_PASSWORD)) {
+        u = { username: name, role: "admin", ...newCreds(pw), created: Date.now(), tv: 1 };
+        await putUser(u);
+      }
+      if (!u || u.disabled) { hashPw(pw, "timing-pad"); return fail(401, "Wrong username or password"); }
+      if (u.lockUntil && u.lockUntil > Date.now()) return fail(429, "Too many attempts. Try again in 15 minutes.");
+      if (!checkPw(u, pw)) {
+        u.fails = (u.fails || 0) + 1;
+        if (u.fails >= 8) { u.lockUntil = Date.now() + 15 * 60e3; u.fails = 0; }
+        await putUser(u);
+        return fail(401, "Wrong username or password");
+      }
+      u.fails = 0; u.lockUntil = 0; u.lastSeen = Date.now(); await putUser(u);
+      return json({ user: pub(u), features: features() }, 200, { "set-cookie": sessionCookie(req, issue(u)) });
+    }
+    if (parts[0] === "logout") return json({ ok: true }, 200, { "set-cookie": sessionCookie(req, "") });
+
+    const u = await auth(req);
+    if (!u) return fail(401, "Please log in");
+
+    if (parts[0] === "me" && m === "GET") return json({ user: pub(u), features: features() });
+
+    if (parts[0] === "password" && m === "POST") {
+      const b = await readBody(req);
+      if (!checkPw(u, String(b.current || ""))) return fail(400, "Current password is wrong");
+      const next = String(b.next || "");
+      if (next.length < 8) return fail(400, "Use at least 8 characters");
+      Object.assign(u, newCreds(next)); u.tv = (u.tv || 1) + 1; await putUser(u);
+      return json({ ok: true }, 200, { "set-cookie": sessionCookie(req, issue(u)) });
+    }
+
+    if (parts[0] === "data") {
+      if (m === "GET" && parts.length === 1) return json({ docs: await userDocs(u.username) });
+      if (m === "PUT" && parts.length === 2 && DOCKEY.test(parts[1])) {
+        const b = await readBody(req, 400_000);
+        if (!b || typeof b !== "object" || typeof b.u !== "number") return fail(400, "Bad document");
+        const key = `${u.username}/${parts[1]}`;
+        const cur = await data().get(key, { type: "json" });
+        if (cur && (cur.u || 0) > b.u) return json({ conflict: true, doc: cur }, 409);
+        await data().setJSON(key, b);
+        return json({ ok: true });
+      }
+    }
+
+    if (parts[0] === "food") {
+      if (m === "GET" && /^\d{6,14}$/.test(parts[1] || "")) return json(await lookup(parts[1]));
+      if (m === "POST") {
+        const f = cleanFood(await readBody(req), u.username);
+        if (!/^\d{6,14}$/.test(f.bc) || !f.n || !(f.k >= 0)) return fail(400, "Need a barcode, name and calories");
+        const cur = await products().get(f.bc, { type: "json" });
+        if (cur && cur.src === "off" && cur.k != null) return json({ ok: true, kept: "off" });
+        await products().setJSON(f.bc, f);
+        return json({ ok: true });
+      }
+    }
+
+    if (parts[0] === "ai" && m === "POST") return askClaude(u, await readBody(req));
+
+    if (parts[0] === "admin") {
+      if (u.role !== "admin") return fail(403, "Admins only");
+      if (parts[1] === "users" && parts.length === 2 && m === "GET") {
+        const { blobs } = await users().list({ prefix: "u:" });
+        const list = (await Promise.all(blobs.map((b) => users().get(b.key, { type: "json" })))).filter(Boolean);
+        return json({ users: await Promise.all(list.map(userStats)) });
+      }
+      if (parts[1] === "users" && parts.length === 2 && m === "POST") {
+        const b = await readBody(req);
+        const name = String(b.username || "").trim().toLowerCase(), pw = String(b.password || "");
+        if (!UNAME.test(name)) return fail(400, "Username: 3–32 characters, letters, numbers, . _ -");
+        if (pw.length < 8) return fail(400, "Password: at least 8 characters");
+        if (await getUser(name)) return fail(409, "That username is taken");
+        await putUser({ username: name, role: b.role === "admin" ? "admin" : "user", ...newCreds(pw), created: Date.now(), tv: 1, createdBy: u.username });
+        return json({ ok: true });
+      }
+      const target = parts[1] === "users" && parts[2] ? await getUser(parts[2].toLowerCase()) : null;
+      if (parts[1] === "users" && parts[2] && !target) return fail(404, "No such user");
+      if (target && parts[3] === "data" && m === "GET") return json({ docs: await userDocs(target.username) });
+      if (target && parts.length === 3 && m === "PATCH") {
+        const b = await readBody(req);
+        const self = target.username === u.username;
+        if (b.password != null) { if (String(b.password).length < 8) return fail(400, "Password: at least 8 characters"); Object.assign(target, newCreds(String(b.password))); target.tv = (target.tv || 1) + 1; target.fails = 0; target.lockUntil = 0; }
+        if (b.disabled != null) { if (self) return fail(400, "You can't disable yourself"); target.disabled = !!b.disabled; target.tv = (target.tv || 1) + 1; }
+        if (b.role != null) { if (self) return fail(400, "You can't change your own role"); target.role = b.role === "admin" ? "admin" : "user"; }
+        await putUser(target);
+        return json({ ok: true });
+      }
+      if (target && parts.length === 3 && m === "DELETE") {
+        if (target.username === u.username) return fail(400, "You can't delete yourself");
+        await deleteUserDocs(target.username);
+        await users().delete("u:" + target.username);
+        return json({ ok: true });
+      }
+    }
+    return fail(404, "Not found");
+  } catch (e) {
+    console.error(e);
+    return fail(e.status || 500, e.status ? e.message : "Server error");
+  }
+};
+
+export const config = { path: "/api/*" };

@@ -1,0 +1,13 @@
+{
+  "name": "rep-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Rep Lab: calorie tracker, barcode scanner and training log, hosted on Netlify",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
