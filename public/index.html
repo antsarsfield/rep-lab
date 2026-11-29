@@ -721,7 +721,7 @@ function showLogin(msg){applyTheme();closeSheet();$('#nav').innerHTML='';$('#tim
  <div class="wrap"><form class="card" id="loginf" style="max-width:440px"><h2>Log in</h2>${msg?`<p class="tip" role="alert">${esc(msg)}</p>`:''}
  <label class="f">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
  <label class="f">Password<input name="password" type="password" autocomplete="current-password" required></label>
- <button class="btn w" type="submit">Log in</button><p class="mute" style="margin-top:10px">No account? Ask the admin to create one for you.</p></form></div>`}
+ <button class="btn w" type="submit">Log in</button><p class="mute" style="margin-top:10px">No account? Email <a href="mailto:sarsfielda@outlook.com?subject=Rep%20Lab%20account" style="color:var(--lk);font-weight:600">sarsfielda@outlook.com</a> to ask for one.</p></form></div>`}
 async function startSession(me){ME=me.user;FEAT=me.features||{};SAMPLE=!!FEAT.ai;SAMPLE_IMG=!!FEAT.ai;load();if(!location.hash)location.hash='diary';render();initSync()}
 async function boot(){try{const me=await API('/me',{quiet:true});startSession(me)}catch(e){showLogin(e.status===401?'':'Can’t reach the server. Check your connection and refresh.')}}
 
