@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1f3fbf">
 <title>Rep Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
@@ -13,8 +14,8 @@
    COLOUR and TYPE: 20 kg plate blue field, 25 kg red for over-goal and actions, green for under goal; Archivo throughout.
    LAYOUT: one-column app shell, blue band header, cards, bottom sheet for adding food, fixed tab bar. */
 :root{color-scheme:light dark;
---bg:light-dark(#f3f5fb,#0b1026);--card:light-dark(#fff,#151c3d);--ink:light-dark(#10142a,#eef0fa);--mute:light-dark(#5a6182,#a3a9c9);
---line:light-dark(#dfe3f0,#28305a);--blue:#1f3fbf;--blueD:light-dark(#1f3fbf,#2a47c9);--red:#e0262f;--yel:#ffc629;--grn:#1d9e5c;--in:light-dark(#f6f7fc,#0f1531);--lk:light-dark(#1f3fbf,#8fa4ff)}
+--bg:light-dark(#f3f5fb,#0e1013);--card:light-dark(#fff,#1a1d22);--ink:light-dark(#10142a,#eef0fa);--mute:light-dark(#5a6182,#a3a9c9);
+--line:light-dark(#dfe3f0,#2c3038);--blue:#1f3fbf;--blueD:light-dark(#1f3fbf,#2a47c9);--red:#e0262f;--yel:#ffc629;--grn:#1d9e5c;--in:light-dark(#f6f7fc,#121418);--lk:light-dark(#1f3fbf,#8fa4ff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;padding-bottom:110px}
@@ -80,6 +81,10 @@ details summary{cursor:pointer;list-style:none}details summary::-webkit-details-
 .seg span{display:inline-block;border:1.5px solid var(--line);border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;min-height:44px}
 .seg input:checked+span{background:var(--blue);border-color:var(--blue);color:#fff}
 .seg input:focus-visible+span{outline:3px solid var(--yel)}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px;margin-top:10px}
+.sw button{border:0;background:none;color:var(--ink);font:500 13px Archivo,system-ui,sans-serif;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px}
+.sw i{display:block;width:44px;height:44px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.sw button.on i{outline:3px solid var(--ink);outline-offset:3px}
 .tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:4px;background:var(--in);border-radius:12px;padding:4px}
 .tabs button{border:0;background:transparent;color:var(--mute);font:700 15px Archivo,system-ui,sans-serif;border-radius:9px;min-height:42px;cursor:pointer}
 .tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
@@ -354,6 +359,14 @@ function calc(){const P=S.prof;const w=+P.w||80;
  const kcal=Math.round(tdee*({cut:.8,build:1.1,recomp:1}[P.goal])/10)*10;
  return{kcal,tdee:Math.round(tdee),pro:Math.round(w*(P.goal==='cut'?2.2:1.8))}}
 
+/* ---------- Appearance ---------- */
+const COLS=[['blue','Blue','#1f3fbf'],['navy','Navy','#1b2a4a'],['purple','Purple','#5b2bbf'],['pink','Pink','#be185d'],['red','Red','#b3202a'],['orange','Orange','#c2410c'],['teal','Teal','#0f766e'],['green','Green','#15803d'],['forest','Forest','#1f4d2b'],['slate','Slate','#334155'],['black','Black','#141414']];
+function themeNow(){const own=OWN?OWN.S:S;if(own&&own.theme)return own.theme;try{return JSON.parse(localStorage.getItem('replab-theme')||'null')||{}}catch(e){return{}}}
+function applyTheme(){const t=themeNow(),r=document.documentElement;if(t.mode==='light'||t.mode==='dark')r.dataset.theme=t.mode;else delete r.dataset.theme;
+ const c=(COLS.find(x=>x[0]===t.col)||COLS[0])[2];r.style.setProperty('--blue',c);r.style.setProperty('--blueD',c);const m=document.querySelector('meta[name=theme-color]');if(m)m.content=c;
+ try{localStorage.setItem('replab-theme',JSON.stringify({mode:t.mode||'system',col:t.col||'blue'}))}catch(e){}}
+function setTheme(k,v){S.theme={mode:'system',col:'blue',...(S.theme||themeNow()),[k]:v};saveCore();applyTheme();render()}
+
 /* ---------- Toast ---------- */
 let undoFn=null;
 function toast(t,undo){$('#tmsg').textContent=t;undoFn=undo||null;$('#tundo').hidden=!undo;$('#toast').classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>{$('#toast').classList.remove('on');undoFn=null},undo?5000:2200)}
@@ -458,7 +471,7 @@ function forecast(){const t=today();const ds=loggedDays().filter(d=>d<=t&&d>addD
  <p style="margin-top:6px">You're ${dir}: on average ${k0(Math.abs(avg))} kcal a day ${avg<0?'under':'over'} what you burn, across your last ${ds.length} logged days. Four weeks at this rate: ${wk>0?'+':'−'}${Math.abs(wk*4).toFixed(1)} kg.</p>${real}</div>`}
 function drawHist(){const svg=$('#hc');if(!svg)return;const ps=periods(hMode);
  const draw=()=>{const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;const L=46,R=8,T=10,B=24;
-  const mx=Math.max(1,...ps.map(p=>Math.max(p.eaten,p.exp)))*1.1;const y=v=>T+(1-v/mx)*(H-T-B);
+  const mx=Math.max(1000,...ps.map(p=>Math.max(p.eaten,p.exp)))*1.1;const y=v=>T+(1-v/mx)*(H-T-B);
   const bw=(W-L-R)/ps.length;const every=Math.ceil(30/Math.max(1,bw));let g='';
   [0,mx/2,mx/1.1].forEach(v=>{g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${v>=10000?Math.round(v/1000)+'k':k0(v)}</text>`});
   ps.forEach((p,i)=>{const x=L+i*bw+bw*.18,w=bw*.64;
@@ -511,7 +524,11 @@ function vMore(){
  if(!logged.includes(progEx))progEx=logged[0]||'';
  const bwS=[...S.bw].sort((a,b)=>a.d<b.d?-1:1);
  const segm=(name,opts,val)=>`<div class="seg">${opts.map(([v,l])=>`<label><input type="radio" name="${name}" value="${v}" ${String(val)===String(v)?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
- return band(`<p class="lbl">Limit, body weight and strength</p><h1>More</h1>`)+`<div class="wrap">
+ const T=themeNow();
+ return band(`<p class="lbl">Limit, body weight, strength and appearance</p><h1>More</h1>`)+`<div class="wrap">
+ <div class="card"><h2>Appearance</h2><p class="mute" style="margin-top:4px">Mode</p>
+ <div class="tabs" style="margin-top:6px">${[['system','Match phone'],['light','Light'],['dark','Dark']].map(([k,l])=>`<button class="${(T.mode||'system')===k?'on':''}" data-act="thmode" data-v="${k}">${l}</button>`).join('')}</div>
+ <p class="mute" style="margin-top:14px">Main colour</p><div class="sw">${COLS.map(([k,l,c])=>`<button class="${(T.col||'blue')===k?'on':''}" data-act="thcol" data-v="${k}" aria-label="${l}" aria-pressed="${(T.col||'blue')===k}"><i style="background:${c}"></i>${l}</button>`).join('')}</div></div>
  <div class="card"><h2>Daily calorie limit</h2><form id="goalf" class="row" style="margin-top:10px"><input name="k" inputmode="numeric" value="${g}" aria-label="Daily calorie limit" style="flex:1"><button class="btn b s" type="submit">Save</button></form><p class="mute" style="margin-top:6px">Applies from today. Past days keep the limit they had.</p></div>
  <form class="card" id="statf"><h2>Suggest a limit</h2><p class="mute">Estimate from your stats (Mifflin–St Jeor formula plus training days).</p>
  <div class="q"><p>Goal</p>${segm('goal',[['cut','Lose fat'],['recomp','Maintain'],['build','Build muscle']],P.goal)}</div>
@@ -546,7 +563,7 @@ function drawCharts(){drawHist();
  const c2=$('#c2');if(c2){const b=[...S.bw].sort((p,q)=>p.d<q.d?-1:1).map(v=>({d:v.d,y:+v.w}));const avg=b.map(p=>{const t=dt(p.d).getTime();const win=b.filter(q=>{const tq=dt(q.d).getTime();return tq<=t&&t-tq<7*dayMs});return{d:p.d,y:win.reduce((s,q)=>s+q.y,0)/win.length}});line(c2,b,'kg',avg)}}
 
 /* ---------- Render ---------- */
-function render(){if(!ME)return;const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)||h==='admin'?h:'diary';if(tab==='admin'&&VIEW)exitView();
+function render(){if(!ME)return;applyTheme();const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)||h==='admin'?h:'diary';if(tab==='admin'&&VIEW)exitView();
  $('#app').innerHTML=(VIEW?`<div style="background:var(--yel);color:#10142a;padding:10px 16px" class="row sp"><b>Viewing ${esc(VIEW)} · read only</b><button class="btn g s" style="color:#10142a;border-color:#10142a" data-act="exitview">Back to admin</button></div>`:'')+({diary:vDiary,foods:vFoods,history:vHistory,workout:vWorkout,more:vMore,admin:vAdmin})[tab]();nav();drawCharts()}
 
 /* ---------- Sheet: add food, edit entry, edit food ---------- */
@@ -699,7 +716,7 @@ async function initSync(){setSync('saving');
 window.addEventListener('online',()=>{if(ME&&dirty.size)flush()});
 
 /* ---------- Login ---------- */
-function showLogin(msg){closeSheet();$('#nav').innerHTML='';$('#timer').classList.remove('on');
+function showLogin(msg){applyTheme();closeSheet();$('#nav').innerHTML='';$('#timer').classList.remove('on');
  $('#app').innerHTML=`<section class="band" style="min-height:42vh;display:flex;align-items:flex-end"><div class="wrap" style="width:100%"><div class="brand"><span>Rep Lab</span></div><h1>Count it. Lift it.<br>See where you're heading.</h1><p class="lbl" style="margin-top:10px">Calorie diary, barcode scanner and training log.</p></div></section>
  <div class="wrap"><form class="card" id="loginf" style="max-width:440px"><h2>Log in</h2>${msg?`<p class="tip" role="alert">${esc(msg)}</p>`:''}
  <label class="f">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
@@ -793,6 +810,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   if(alts.length<2){toast('No alternative for this one');return}
   const nx=alts[(alts.findIndex(e=>e.id===cur2.id)+1)%alts.length];S.plan[d].items[i]={...mkItem(nx,S.prof),sets:it.sets};
   if(D&&D.day===d)S.draft=newDraft(d);saveCore();toast('Swapped to '+nx.n);render()}
+ else if(a==='thmode')setTheme('mode',b.dataset.v);
+ else if(a==='thcol')setTheme('col',b.dataset.v);
  else if(a==='setvid'){const id=b.dataset.id;const box=b.parentElement;if(box.querySelector('form'))return;const f=document.createElement('form');f.className='row';f.style.width='100%';f.innerHTML=`<input name="v" type="url" placeholder="Paste a YouTube link (blank = search)" aria-label="YouTube link" style="flex:1" value="${esc((S.vids||{})[id]||'')}"><button class="btn b s" type="submit">Save</button>`;
   f.addEventListener('submit',e=>{e.preventDefault();e.stopPropagation();const v=f.v.value.trim();if(v&&!YT.test(v)){toast('Use a youtube.com or youtu.be link');return}S.vids=S.vids||{};if(v)S.vids[id]=v;else delete S.vids[id];saveCore();toast(v?'Video saved':'Back to YouTube search');render()},true);box.appendChild(f);f.v.focus()}
  else if(a==='libm'){libM=b.dataset.m;render();const dd=$('#liblist');if(dd)dd.closest('details').open=true}
