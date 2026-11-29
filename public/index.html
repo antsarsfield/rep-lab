@@ -246,6 +246,7 @@ th{font-weight:500}
 .sctick{color:#0a84ff;font-weight:700}
 .scm{width:20px;height:20px;border-radius:50%;background:#ff453a;color:#fff;display:inline-grid;place-items:center;font-weight:700;margin-right:6px}
 .scr>.scm+*{margin-right:auto}
+.gimg{display:block;width:100%;max-width:340px;height:auto;margin-top:8px;border-radius:14px;border:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -745,23 +746,23 @@ function healthCard(){if(VIEW)return'';if(!HC){HC={loading:1};API('/health-code'
  h+=`<div class="row" style="margin-top:10px"><button class="btn ${H.has?'g':'b'} s" data-act="hcnew">${H.has?'Make a new sync link':'Turn on Health sync'}</button>${H.has?'<button class="lk" data-act="hcoff">Turn off</button>':''}</div>
  ${H.has&&!H.url?'<p class="mute" style="margin-top:6px">Lost your link? Make a new one, and the old one stops working.</p>':''}
  <details style="margin-top:12px"><summary class="lk">iPhone: set up with Shortcuts (free, about 5 minutes)</summary>
- <p class="mute" style="margin-top:8px">The pictures are drawings of what you'll see in the Shortcuts app. Blue words are things you tap.</p>
+ <p class="mute" style="margin-top:8px">Blue words in the pictures are things you tap.</p>
  <div class="gd">
  <div class="gs"><span class="gn">1</span><div><b>Copy your sync link</b><p>Tap <b>Turn on Health sync</b> above (or <b>Make a new sync link</b>), then <b>Copy</b>.</p></div></div>
  <div class="gs"><span class="gn">2</span><div><b>Start a new automation</b><p>Open the <b>Shortcuts</b> app. Tap <b>Automation</b> at the bottom, then <b>+</b> at the top right. Choose <b>Time of Day</b>.</p>
   <div class="sc"><div class="scr">Time of Day <span class="scv">9:30 pm</span></div><div class="scr">Repeat <span class="scv">Daily</span></div><div class="scr"><span>Run Immediately</span><span class="sctick">✓</span></div></div>
   <p>Set it like this, tap <b>Next</b>, then <b>New Blank Automation</b>.</p></div></div>
  <div class="gs"><span class="gn">3</span><div><b>Get today's steps</b><p>Tap <b>Add Action</b>, search <b>Find Health Samples</b> and tap it. Tap <b>Type</b> and pick <b>Steps</b>. Tap <b>Add Filter</b> if needed so it says <b>Start Date is today</b>.</p>
-  <div class="sc"><div class="sch"><span class="sci red">♥</span>Find <span class="scv">Health Samples</span></div><div class="scr">Type is <span class="scv">Steps</span></div><div class="scr">Start Date <span class="scv">is today</span></div></div></div></div>
+</div></div>
  <div class="gs"><span class="gn">4</span><div><b>Add them up</b><p>Search <b>Calculate Statistics</b> and tap it. Tap <b>Average</b> and change it to <b>Sum</b>.</p>
-  <div class="sc"><div class="sch"><span class="sci">▮▮</span>Calculate the <span class="scv">Sum</span> of <span class="scv">Health Samples</span></div></div></div></div>
- <div class="gs"><span class="gn">5</span><div><b>Do the same for calories</b><p>Repeat steps 3 and 4, but pick <b>Active Energy</b> instead of Steps. You now have four blocks:</p>
-  <div class="sc mini"><div class="sch"><span class="sci red">♥</span>Find Health Samples · <b>Steps</b></div><div class="sch"><span class="sci">▮▮</span>Calculate the Sum ← <b>Sum 1</b></div><div class="sch"><span class="sci red">♥</span>Find Health Samples · <b>Active Energy</b></div><div class="sch"><span class="sci">▮▮</span>Calculate the Sum ← <b>Sum 2</b></div></div></div></div>
+  <p>Steps 2 to 4 should look like this:</p><img class="gimg" src="/guide/ios-steps.jpg" alt="Shortcuts showing At 9:30pm, then Find Health Samples where Type is Steps and Start Date is today, then Calculate the Sum of Health Samples" loading="lazy" width="600"></div></div>
+ <div class="gs"><span class="gn">5</span><div><b>Do the same for calories</b><p>Repeat steps 3 and 4, but pick <b>Active Energy</b> instead of Steps. It should look like this, underneath the first two blocks:</p><img class="gimg" src="/guide/ios-active.jpg" alt="Find Health Samples where Type is Active Energy and Start Date is today, then Calculate the Sum of Health Samples" loading="lazy" width="600"></div></div>
  <div class="gs"><span class="gn">6</span><div><b>Send it to Rep Lab</b><p>Search <b>Get Contents of URL</b> and tap it. Tap the blue <b>URL</b> and paste your link. Tap the little <b>›</b> arrow to show more, then set <b>Method</b> to <b>POST</b> and <b>Request Body</b> to <b>JSON</b>.</p>
-  <div class="sc"><div class="sch"><span class="sci grn">⇩</span>Get contents of <span class="scv">https://…/api/health?code=…</span></div><div class="scr">Method <span class="scv">POST</span></div><div class="scr">Request Body <span class="scv">JSON</span></div></div></div></div>
+<img class="gimg" src="/guide/ios-url.jpg" alt="Get contents of your sync link, Method POST, Request Body JSON. The code in the link is blurred here." loading="lazy" width="600"><p class="mute">Your code is blurred in this picture. Yours will show the full link.</p></div></div>
  <div class="gs"><span class="gn">7</span><div><b>Add the two numbers</b><p>Tap <b>Add new field</b> → <b>Number</b>. Type <b>steps</b> as the key. Tap the value box, delete any <b>0</b>, then tap <b>Select Variable</b> (above the keyboard) and tap the <b>first Calculate the Sum</b> block.</p>
   <p>Add another Number field called <b>active</b> and pick the <b>second Calculate the Sum</b> block.</p>
   <div class="sc"><div class="scr"><span class="scm">−</span>steps <span class="scv"><span class="sci sm">▮▮</span> Statistics</span></div><div class="scr"><span class="scm">−</span>active <span class="scv"><span class="sci sm">▮▮</span> Statistics</span></div></div>
+  <p class="lbl" style="margin-top:10px">Not like this</p><img class="gimg" src="/guide/ios-wrong.jpg" alt="Wrong: steps and active both set to Health Samples with a red heart icon" loading="lazy" width="600">
   <p class="tip">Right: a grey <b>▮▮ chart</b> icon. Not quite: a red <b>♥ Health Samples</b> icon means you tapped a Find block. Tap the bubble, <b>Clear</b>, and pick the Calculate block instead. Each bubble should come from a <b>different</b> Calculate block.</p></div></div>
  <div class="gs"><span class="gn">8</span><div><b>Test it</b><p>Tap <b>Done</b>. Open the automation and press <b>▶</b> at the bottom. Tap <b>Allow</b> when it asks for Health access. Open your Diary here: today's steps and active calories appear within a minute, and <b>Last sync</b> above updates.</p></div></div>
  </div>
