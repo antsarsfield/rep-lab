@@ -852,10 +852,20 @@ const mealName=k=>(mealList().find(x=>x[0]===k)||[0,'Other'])[1];
 const myMeals=()=>(S.meals&&S.meals.length?S.meals:DEF_MEALS).map(x=>[...x]);
 const waterOn=d=>num(LOG[d.slice(0,7)]?.water?.[d]);
 function setWater(d,ml){const ym=d.slice(0,7);LOG[ym]=LOG[ym]||{u:0,days:{}};LOG[ym].water=LOG[ym].water||{};LOG[ym].water[d]=Math.max(0,Math.round(ml));saveLog(ym)}
-function waterCard(){const ml=waterOn(cur),g=num(S.waterGoal)||2000,pct=Math.min(100,ml/g*100);
+const fmtMl=ml=>ml>=1000?+(ml/1000).toFixed(2)+' L':Math.round(ml)+' ml';
+// "750", "750ml", "0.75", "0.75 l", "1.5L" all work: small numbers are read as litres
+function parseMl(v){const t=String(v||'').trim().toLowerCase().replace(',', '.');const n=parseFloat(t);if(!(n>0))return 0;if(/l\b|litre|liter/.test(t)&&!/ml/.test(t))return Math.round(n*1000);return n<=10?Math.round(n*1000):Math.round(n)}
+const bottles=()=>Array.isArray(S.bottles)?S.bottles:[];
+function addWater(ml,what){const before=waterOn(cur);setWater(cur,before+ml);render();toast(`${ml>0?'Added':'Removed'} ${fmtMl(Math.abs(ml))}${what?' ('+what+')':''}`,()=>{setWater(cur,before)})}
+function waterCard(){const ml=waterOn(cur),g=num(S.waterGoal)||2000,pct=Math.min(100,ml/g*100),B=bottles();
  return`<article class="card"><div class="row sp"><h2>Water</h2><b class="num">${+(ml/1000).toFixed(2)} / ${+(g/1000).toFixed(2)} L</b></div>
  <div class="track" style="height:12px;margin-top:10px"><i style="width:${pct}%;background:#3b82f6"></i></div>
- <div class="row" style="margin-top:10px"><button class="btn g s" data-act="water" data-v="250">+ Glass (250 ml)</button><button class="btn g s" data-act="water" data-v="500">+ Bottle (500 ml)</button>${ml?'<button class="lk" data-act="water" data-v="-250">− 250 ml</button>':''}</div></article>`}
+ <div class="row" style="margin-top:10px"><button class="btn g s" data-act="water" data-v="250">+ Glass (250 ml)</button>${B.map((x,k)=>`<button class="btn b s" data-act="waterb" data-k="${k}">+ ${esc(x.n)} (${fmtMl(x.ml)})</button>`).join('')}${B.length?'':'<button class="btn g s" data-act="water" data-v="500">+ Bottle (500 ml)</button>'}</div>
+ <form id="waterf" class="row" style="margin-top:10px;flex-wrap:nowrap"><input name="ml" inputmode="decimal" placeholder="Other amount, e.g. 330 ml" aria-label="Other amount of water in ml" style="flex:1;min-width:0"><button class="btn g s" type="submit">Add</button></form>
+ <div class="row" style="margin-top:8px"><button class="lk" data-act="bottles">${B.length?'Edit my bottles':'+ Add my own bottle size'}</button>${ml?'<button class="lk" data-act="water" data-v="-250">− 250 ml</button>':''}</div></article>`}
+function bottleSheet(){const B=bottles();return`<p class="mute">Save the bottles and cups you use, then tap once when you've finished one.</p>
+ ${B.map((x,k)=>`<div class="food"><div class="nm"><b style="font-weight:600">${esc(x.n)}</b><br><span class="mute">${fmtMl(x.ml)}</span></div><button class="btn g s" data-act="bottledel" data-k="${k}" aria-label="Remove ${esc(x.n)}">Remove</button></div>`).join('')||'<p class="empty">No bottles saved yet.</p>'}
+ ${B.length<4?`<form id="bottlef" class="card"><label class="f">Name<input name="n" maxlength="24" placeholder="e.g. Gym bottle" required></label><label class="f">Size<input name="ml" inputmode="decimal" placeholder="e.g. 750 ml or 1.5 L" required></label><button class="btn w" type="submit">Save bottle</button></form>`:'<p class="mute">You can save up to 4. Remove one to add another.</p>'}`}
 function lessonToday(){const read=new Set(S.lread||[]);const n=LESSONS.length;const st=Math.floor(dt(today()).getTime()/dayMs)%n;for(let i=0;i<n;i++){const L=LESSONS[(st+i)%n];if(!read.has(L[0]))return L}return LESSONS[st]}
 function lessonCard(){if(cur!==today()||S.lhide===today())return'';const L=lessonToday();
  return`<article class="card"><div class="row sp"><span class="pill">Today's tip · ${esc(L[1])}</span><button class="lk" data-act="lread" data-id="${L[0]}">Got it</button></div><h3 style="margin-top:8px">${esc(L[2])}</h3><p style="margin-top:4px">${esc(L[3])}</p></article>`}
@@ -1118,6 +1128,7 @@ function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()
   <label class="f">Or paste from a Shortcut<textarea name="paste" rows="2" placeholder="Steps 8432, Active 512"></textarea></label>
   <button class="btn w b" type="submit">Save</button></form>
   <details class="card"><summary><b>Set up a one-tap Shortcut</b></summary><ol class="cues"><li>In the Shortcuts app, make a new shortcut.</li><li>Add <b>Find Health Samples</b>: Type Steps, Start Date is Today. Add <b>Calculate Statistics</b>: Sum.</li><li>Repeat for Active Energy.</li><li>Add <b>Text</b>: "Steps [first sum], Active [second sum]", then <b>Copy to Clipboard</b>.</li><li>Run it, then paste into the box above.</li></ol></details>`}
+ else if(SH.mode==='bottles')h=top('My bottles')+bottleSheet();
  else if(SH.mode==='recipe')h=top(SH.id?'Edit recipe':'New recipe')+recipeSheet();
  else if(SH.mode==='food'){const f=S.foods.find(x=>x.id===SH.id);
   h=top(f?'Edit food':'New food')+foodForm(f||SH.pre,'food')+(f?`<button class="btn g s" style="margin-top:10px" data-act="delfood">Delete food</button><p class="mute" style="margin-top:6px">Deleting won't change days you've already logged.</p>`:'')}
@@ -1432,7 +1443,10 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  else if(a==='sessdel'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to delete';return}const old=S.sessions.slice();S.sessions.splice(SH.idx,1);recalcPRs();saveCore();closeSheet();render();toast('Workout deleted',()=>{S.sessions=old;recalcPRs();saveCore()})}
  else if(a==='measdel'){S.meas=(S.meas||[]).filter(m=>m.d!==b.dataset.d);saveCore();render()}
  else if(a==='openday'){cur=b.dataset.d;location.hash='diary'}
- else if(a==='water'){setWater(cur,waterOn(cur)+num(b.dataset.v));render()}
+ else if(a==='water'){addWater(num(b.dataset.v))}
+ else if(a==='waterb'){const x=bottles()[+b.dataset.k];if(x)addWater(x.ml,x.n)}
+ else if(a==='bottles')openSheet({mode:'bottles'});
+ else if(a==='bottledel'){S.bottles=bottles().filter((_,k)=>k!==+b.dataset.k);saveCore();renderSheet();render()}
  else if(a==='lread'){S.lread=[...new Set((S.lread||[]).concat([b.dataset.id]))];S.lhide=today();saveCore();render()}
  else if(a==='ckapply'){const C=checkinCalc();if(C.ok){recordCheck(C,true);toast('Limit updated to '+k0(C.to)+' kcal')}render()}
  else if(a==='ckkeep'){const C=checkinCalc();if(C.ok)recordCheck(C,false);render()}
@@ -1551,6 +1565,8 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   const w={id:SH.id||rid(),t:o.t,min,i,k:wkKcal(o.t,min,i,weightOn(cur))};const A={...actOf(cur)};A.w=(A.w||[]).filter(x=>x.id!==w.id).concat([w]);setAct(cur,A);closeSheet();render();toast(`${(actBy[w.t]||actBy.other)[1]} · ${k0(w.k)} kcal`)}
  else if(f.id==='hf'){let st=num(o.st),ae=num(o.ae);const ps=String(o.paste||'');if(ps){const m1=ps.match(/steps?[^\d]*([\d,]+)/i),m2=ps.match(/active[^\d]*([\d,.]+)/i);if(m1)st=num(m1[1].replace(/,/g,''));if(m2)ae=num(m2[1].replace(/,/g,''))}
   const A={...actOf(cur),st:Math.round(st)||0,ae:Math.round(ae)||0};setAct(cur,A);closeSheet();render();toast('Activity saved')}
+ else if(f.id==='waterf'){const ml=parseMl(o.ml);if(!ml||ml>5000){toast('Enter an amount like 330 ml or 0.5 L');return}addWater(ml);return}
+ else if(f.id==='bottlef'){const ml=parseMl(o.ml),n=(o.n||'').trim().slice(0,24);if(!n||!ml||ml>5000){toast('Enter a name and a size like 750 ml');return}S.bottles=bottles().concat({n,ml}).slice(0,4);saveCore();renderSheet();render();toast('Saved '+n+' ('+fmtMl(ml)+')');return}
  else if(f.id==='recmf'){if(!(o.n||'').trim()||!(num(o.k)>=0)){toast('Enter a name and calories');return}SH.r.ing.push({n:o.n.trim().slice(0,80),u:(o.u||'1 portion').trim().slice(0,40)||'1 portion',q:1,k0:Math.round(num(o.k)),p0:+num(o.p).toFixed(1),c0:+num(o.c).toFixed(1),f0:+num(o.f).toFixed(1)});SH.sub='';renderSheet();return}
  else if(f.id==='remf'){const fd=new FormData(f),R={};for(const[k]of REMS)if(fd.get('on_'+k))R[k]=fd.get('t_'+k)||'';if(fd.get('water'))R.water=true;S.rem=R;S.remDays=fd.getAll('days');saveCore();
   try{await API('/push/sub',{method:'POST',body:remBody()});toast('Reminders saved')}catch(e){toast(e.message)}return}
