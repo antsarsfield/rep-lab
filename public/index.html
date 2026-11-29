@@ -256,6 +256,17 @@ th{font-weight:500}
 .spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--blue);animation:spin .8s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:2.5s}}
+
+/* two lines tall; a max-height (not line-clamp) so it also works on lists and in Safari */
+.clamp{--lh:1.5em;max-height:calc(var(--lh)*2 + 4px);overflow:hidden;position:relative}
+.clamp>*{line-height:var(--lh)}
+.clamp>*:first-child{margin-top:4px}
+.clamp ul.cues{margin:4px 0 0}
+.clamp ul.cues li{line-height:var(--lh)}
+.clampbox:not(.open):not(.short) .clamp{-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+.clampbox.open .clamp{max-height:none}
+.clmore{margin-top:2px;padding:4px 0;min-height:32px}
+.clampbox.short .clmore{display:none}
 </style>
 </head>
 <body>
@@ -867,8 +878,13 @@ function bottleSheet(){const B=bottles();return`<p class="mute">Save the bottles
  ${B.map((x,k)=>`<div class="food"><div class="nm"><b style="font-weight:600">${esc(x.n)}</b><br><span class="mute">${fmtMl(x.ml)}</span></div><button class="btn g s" data-act="bottledel" data-k="${k}" aria-label="Remove ${esc(x.n)}">Remove</button></div>`).join('')||'<p class="empty">No bottles saved yet.</p>'}
  ${B.length<4?`<form id="bottlef" class="card"><label class="f">Name<input name="n" maxlength="24" placeholder="e.g. Gym bottle" required></label><label class="f">Size<input name="ml" inputmode="decimal" placeholder="e.g. 750 ml or 1.5 L" required></label><button class="btn w" type="submit">Save bottle</button></form>`:'<p class="mute">You can save up to 4. Remove one to add another.</p>'}`}
 function lessonToday(){const read=new Set(S.lread||[]);const n=LESSONS.length;const st=Math.floor(dt(today()).getTime()/dayMs)%n;for(let i=0;i<n;i++){const L=LESSONS[(st+i)%n];if(!read.has(L[0]))return L}return LESSONS[st]}
+
+/* ---------- Two-line previews with "… More" ---------- */
+const OPENCL=new Set();
+const clamp=(id,html)=>`<div class="clampbox${OPENCL.has(id)?' open':''}" data-cl="${id}"><div class="clamp">${html}</div><button class="lk clmore" data-act="clmore" aria-expanded="${OPENCL.has(id)}">${OPENCL.has(id)?'Show less':'… More'}</button></div>`;
+function fixClamps(){requestAnimationFrame(()=>document.querySelectorAll('.clampbox:not(.open)').forEach(b=>{const c=b.querySelector('.clamp');b.classList.toggle('short',c.scrollHeight<=c.clientHeight+2)}))}
 function lessonCard(){if(cur!==today()||S.lhide===today())return'';const L=lessonToday();
- return`<article class="card"><div class="row sp"><span class="pill">Today's tip · ${esc(L[1])}</span><button class="lk" data-act="lread" data-id="${L[0]}">Got it</button></div><h3 style="margin-top:8px">${esc(L[2])}</h3><p style="margin-top:4px">${esc(L[3])}</p></article>`}
+ return`<article class="card"><div class="row sp"><span class="pill">Today's tip · ${esc(L[1])}</span><button class="lk" data-act="lread" data-id="${L[0]}">Got it</button></div><h3 style="margin-top:8px">${esc(L[2])}</h3>${clamp('tip-'+L[0],`<p style="margin-top:4px">${esc(L[3])}</p>`)}</article>`}
 function lessonsLib(){const read=new Set(S.lread||[]);return`<details class="card"><summary class="row sp"><h2>Lessons</h2><span class="pill">${read.size}/${LESSONS.length} read</span></summary>${LESSONS.map(L=>`<details class="ex" style="display:block"><summary><b style="font-weight:600">${read.has(L[0])?'✓ ':''}${esc(L[2])}</b><br><span class="mute">${esc(L[1])}</span></summary><p style="margin-top:6px">${esc(L[3])}</p></details>`).join('')}</details>`}
 function avgBw(from,to){const v=S.bw.filter(b=>b.d>=from&&b.d<=to).map(b=>+b.w);return v.length?{a:v.reduce((x,y)=>x+y,0)/v.length,n:v.length}:{a:0,n:0}}
 function checkinCalc(){const t=today(),w1=avgBw(addD(t,-6),t),w0=avgBw(addD(t,-13),addD(t,-7));const goal=goalOn(t);
@@ -884,11 +900,10 @@ function checkinCalc(){const t=today(),w1=avgBw(addD(t,-6),t),w0=avgBw(addD(t,-1
  return{ok:true,goal,rate,tgt,intake:Math.round(intake),tdee:Math.round(tdee),to:goal+ch,ch,note,days:days.length}}
 function checkDue(){if(S.ckLater===today())return false;const last=S.lastCheck||'';return!last||addD(last,7)<=today()}
 function checkCard(){if(cur!==today()||!checkDue())return'';const C=checkinCalc();
- if(!C.ok)return`<article class="card"><div class="row sp"><h2>Weekly check-in</h2><button class="lk" data-act="ckskip">Later</button></div><p class="mute" style="margin-top:4px">Each week your limit is tuned to your real results. To run it: ${esc(C.need.join('; '))}.</p></article>`;
+ if(!C.ok)return`<article class="card"><div class="row sp"><h2>Weekly check-in</h2><button class="lk" data-act="ckskip">Later</button></div>${clamp('ckneed',`<p class="mute" style="margin-top:4px">Each week your limit is tuned to your real results. To run it: ${esc(C.need.join('; '))}.</p>`)}</article>`;
  return`<article class="card" style="border-color:var(--blue)"><h2>Weekly check-in</h2>
- <p style="margin-top:6px">You ${Math.abs(C.rate)<.05?'held your weight':(C.rate<0?'lost ':'gained ')+Math.abs(C.rate).toFixed(2)+' kg'} this week${Math.abs(C.tgt)>.01?` (target: ${C.tgt<0?'lose':'gain'} ${Math.abs(C.tgt).toFixed(2)} kg)`:''}. You ate about ${k0(C.intake)} kcal a day, so your real burn looks like about <b>${k0(C.tdee)} kcal</b>.</p>
- ${C.note?`<p class="tip">${esc(C.note)}</p>`:''}
- <p style="margin-top:8px">${C.ch?`Suggested limit: <b>${k0(C.to)} kcal</b> (${C.ch>0?'+':'−'}${Math.abs(C.ch)}).`:`You're on track. Keep <b>${k0(C.goal)} kcal</b>.`}</p>
+ <p style="margin-top:6px">${C.ch?`Suggested limit: <b>${k0(C.to)} kcal</b> (${C.ch>0?'+':'−'}${Math.abs(C.ch)}).`:`You're on track. Keep <b>${k0(C.goal)} kcal</b>.`}</p>
+ ${clamp('ckwhy',`<p class="mute" style="margin-top:6px">You ${Math.abs(C.rate)<.05?'held your weight':(C.rate<0?'lost ':'gained ')+Math.abs(C.rate).toFixed(2)+' kg'} this week${Math.abs(C.tgt)>.01?` (target: ${C.tgt<0?'lose':'gain'} ${Math.abs(C.tgt).toFixed(2)} kg)`:''}. You ate about ${k0(C.intake)} kcal a day, so your real burn looks like about <b>${k0(C.tdee)} kcal</b>.</p>${C.note?`<p class="mute" style="margin-top:6px">${esc(C.note)}</p>`:''}`)}
  <div class="row" style="margin-top:10px">${C.ch?`<button class="btn s" data-act="ckapply">Update to ${k0(C.to)}</button><button class="btn g s" data-act="ckkeep">Keep ${k0(C.goal)}</button>`:'<button class="btn s" data-act="ckkeep">Got it</button>'}</div></article>`}
 function recordCheck(C,applied){S.checks=(S.checks||[]).concat([{d:today(),from:C.goal,to:applied?C.to:C.goal,rate:+C.rate.toFixed(2),tdee:C.tdee}]).slice(-52);S.lastCheck=today();if(applied)setGoal(C.to);else saveCore()}
 function autoCheck(){if(VIEW||!S.autoCheck||!checkDue())return;const C=checkinCalc();if(!C.ok)return;recordCheck(C,!!C.ch);setTimeout(()=>toast(C.ch?`Weekly check-in: limit updated to ${k0(C.to)} kcal`:'Weekly check-in: on track, limit unchanged'),700)}
@@ -901,7 +916,7 @@ const CYTIPS={men:['Energy can dip for a day or two. Train if you feel up to it;
 function cycleCard(){const C=S.cycle;if(!C||!C.on)return'';const I=cycleInfo(cur);
  const form=`<div class="row" style="margin-top:8px;flex-wrap:nowrap"><input type="date" id="cyd" value="${cur}" max="${today()}" aria-label="Period start date" style="max-width:190px"><button class="btn ${I?'g':''} s" data-act="cylog">${I?'Period started':'Save'}</button></div>`;
  if(!I)return`<article class="card"><h2>Cycle</h2><p class="mute" style="margin-top:4px">Log the first day of your last period to see your phase and tips.</p>${form}</article>`;
- return`<article class="card"><div class="row sp"><h2>Cycle</h2><span class="pill">Day ${I.day} · ${esc(I.name)}</span></div><ul class="cues">${(CYTIPS[I.key]||[]).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+ return`<article class="card"><div class="row sp"><h2>Cycle</h2><span class="pill">Day ${I.day} · ${esc(I.name)}</span></div>${clamp('cy-'+I.key,`<ul class="cues">${(CYTIPS[I.key]||[]).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`)}
  <p class="mute" style="margin-top:6px">Next period expected around ${fmtD(I.next)} (${I.len}-day cycle).</p>${form}</article>`}
 function copySheet(){const m=SH.m,def=cur<today()?today():addD(cur,1);
  return`<p class="mute">${m==='*'?'Copy everything logged on '+esc(fmtLong(cur)):'Copy '+esc(mealName(m))+' from '+esc(fmtLong(cur))}</p>
@@ -1043,7 +1058,7 @@ function drawCharts(){drawHist();
 
 /* ---------- Render ---------- */
 function render(){if(!ME)return;applyTheme();const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)||h==='admin'?h:'diary';if(tab==='admin'&&VIEW)exitView();
- $('#app').innerHTML=(VIEW?`<div style="background:var(--yel);color:#10142a;padding:10px 16px" class="row sp"><b>Viewing ${esc(VIEW)} · read only</b><button class="btn g s" style="color:#10142a;border-color:#10142a" data-act="exitview">Back to admin</button></div>`:'')+({diary:vDiary,foods:vFoods,history:vProgress,workout:vWorkout,more:vMore,admin:vAdmin})[tab]();nav();drawCharts()}
+ $('#app').innerHTML=(VIEW?`<div style="background:var(--yel);color:#10142a;padding:10px 16px" class="row sp"><b>Viewing ${esc(VIEW)} · read only</b><button class="btn g s" style="color:#10142a;border-color:#10142a" data-act="exitview">Back to admin</button></div>`:'')+({diary:vDiary,foods:vFoods,history:vProgress,workout:vWorkout,more:vMore,admin:vAdmin})[tab]();nav();drawCharts();fixClamps()}
 
 /* ---------- Sheet: add food, edit entry, edit food ---------- */
 let SH=null,SAMPLE=null,SAMPLE_IMG=false;
@@ -1367,6 +1382,7 @@ function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.creat
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,i=+b.dataset.i,j=+b.dataset.j;
  if(VIEW&&!VIEW_OK.has(a)){ev.preventDefault();toast('Read only while viewing '+VIEW);return}
  if(a==='exitview'){exitView();return}
+ if(a==='clmore'){const box=b.closest('.clampbox'),id=box.dataset.cl;if(OPENCL.has(id))OPENCL.delete(id);else OPENCL.add(id);const o=OPENCL.has(id);box.classList.toggle('open',o);b.textContent=o?'Show less':'… More';b.setAttribute('aria-expanded',o);return}
  if(a==='aicancel'){aiCancel();return}
  if(a==='pushon'){pushOn();return}
  if(a==='pushoff'){pushOff();return}
