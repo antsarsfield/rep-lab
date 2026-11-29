@@ -79,6 +79,7 @@ details summary{cursor:pointer;list-style:none}details summary::-webkit-details-
 .seg label{position:relative}
 .seg input{position:absolute;opacity:0;width:1px;height:1px}
 .seg span{display:inline-block;border:1.5px solid var(--line);border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;min-height:44px}
+.seg small{display:block;font-weight:400;font-size:14px;opacity:.85}
 .seg input:checked+span{background:var(--blue);border-color:var(--blue);color:#fff}
 .seg input:focus-visible+span{outline:3px solid var(--yel)}
 .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px;margin-top:10px}
@@ -322,7 +323,7 @@ function setAct(d,a){const ym=d.slice(0,7);LOG[ym]=LOG[ym]||{u:0,days:{}};LOG[ym
 function weightOn(d){let w=+S.prof.w||80;for(const b of [...S.bw].sort((x,y)=>x.d<y.d?-1:1))if(b.d<=d)w=+b.w;return w}
 const met=(t,i)=>{const a=actBy[t]||actBy.other;return a[2]+(a[3]-a[2])*(Math.min(10,Math.max(1,num(i)))-1)/9};
 const wkKcal=(t,min,i,kg)=>Math.round((met(t,i)-1)*kg*num(min)/60);
-function bmrOn(d){const P=S.prof;return 10*weightOn(d)+6.25*(+P.h||175)-5*(+P.age||30)+(P.sex==='m'?5:-161)}
+function bmrOn(d){const P=S.prof,w=weightOn(d),bf=num(P.bf);if(bf>3&&bf<60)return 370+21.6*w*(1-bf/100);return 10*w+6.25*(+P.h||175)-5*(+P.age||30)+(P.sex==='f'?-161:5)}
 function activeOn(d){const a=actOf(d),kg=weightOn(d);const wk=(a.w||[]).reduce((s,w)=>s+num(w.k),0);const st=Math.round(num(a.st)*.04*kg/70);
  if(num(a.ae)>0)return{k:num(a.ae),src:'health',st,wk};return{k:st+wk,src:'est',st,wk}}
 function burnOn(d){return Math.round(bmrOn(d)+activeOn(d).k+.1*dayKcal(d))}
@@ -353,11 +354,16 @@ function sugg(it){const e=byId[it.id];const L=lastOf(it.id);
   const inc=e.t==='c'?2.5:1;return{w:+(top+inc).toFixed(1),last,txt:`You hit ${it.hi} reps on every set, so go up ${inc} kg and work back up from ${it.lo}.`}}
  return{w:top||'',last,txt:'Same load. Beat last time by at least one rep on one set.'}}
 function newDraft(di){const day=S.plan[di];return{day:di,start:Date.now(),ex:day.items.map(it=>{const s=sugg(it);return Array.from({length:it.sets},()=>({w:s.w,r:'',done:false}))})}}
-function calc(){const P=S.prof;const w=+P.w||80;
- const bmr=10*w+6.25*(+P.h||175)-5*(+P.age||30)+(P.sex==='m'?5:-161);
- const tdee=bmr*({3:1.45,4:1.55,5:1.65}[P.days]||1.5);
- const kcal=Math.round(tdee*({cut:.8,build:1.1,recomp:1}[P.goal])/10)*10;
- return{kcal,tdee:Math.round(tdee),pro:Math.round(w*(P.goal==='cut'?2.2:1.8))}}
+const LIFE=[['desk','Mostly sitting','desk job, under 5k steps',1.2],['light','Lightly active','some walking, 5–8k steps',1.35],['feet','On my feet','retail, teaching, 8–12k steps',1.5],['heavy','Physical job','labour, 12k+ steps',1.65]];
+const RATES={cut:[['slow','Gentle','−0.5% body weight a week',-.5],['mod','Steady','−0.75% a week',-.75],['fast','Aggressive','−1% a week',-1]],
+ build:[['slow','Lean','+0.15% a week, minimal fat',.15],['mod','Steady','+0.25% a week',.25],['fast','Fast','+0.5% a week, best for beginners',.5]],recomp:[['mod','Maintain','hold weight, recomp',0]]};
+function suggest(P){const w=num(P.w)||80,h=num(P.h)||175,a=num(P.age)||30,bf=num(P.bf);const lbm=bf>3&&bf<60?w*(1-bf/100):0;
+ const bmr=lbm?370+21.6*lbm:10*w+6.25*h-5*a+(P.sex==='f'?-161:5);
+ const lf=(LIFE.find(x=>x[0]===P.life)||LIFE[0])[3];const tdee=bmr*(lf+.035*(num(P.days)||0));
+ const rl=RATES[P.goal]||RATES.recomp;const rt=rl.find(x=>x[0]===P.rate)||rl[Math.min(1,rl.length-1)];const pct=rt[3];
+ const adj=pct/100*w*7700/7;let kcal=Math.round((tdee+adj)/10)*10;const floor=Math.max(P.sex==='f'?1200:1500,Math.round(bmr/10)*10);const floored=kcal<floor;if(floored)kcal=floor;
+ const pro=Math.round(lbm?lbm*(P.goal==='cut'?2.6:2.3):w*(P.goal==='cut'?2.2:1.8));
+ return{bmr:Math.round(bmr),tdee:Math.round(tdee),adj:Math.round(adj),kcal,pro,pct,floored,lbm:+lbm.toFixed(1)}}
 
 /* ---------- Appearance ---------- */
 const COLS=[['blue','Blue','#1f3fbf'],['navy','Navy','#1b2a4a'],['purple','Purple','#5b2bbf'],['pink','Pink','#be185d'],['red','Red','#b3202a'],['orange','Orange','#c2410c'],['teal','Teal','#0f766e'],['green','Green','#15803d'],['forest','Forest','#1f4d2b'],['slate','Slate','#334155'],['black','Black','#141414']];
@@ -518,7 +524,7 @@ function vWorkout(){
 /* ---------- More ---------- */
 let progEx='';
 function vMore(){
- const C=calc(),P=S.prof,g=goalOn(today());
+ const P=S.prof,g=goalOn(today());
  const wk=thisWeek();const sets={};Object.keys(MUS).forEach(k=>sets[k]=0);
  wk.forEach(s=>s.ex.forEach(x=>{const e=byId[x.id];if(e)sets[e.m]+=x.sets.length}));
  const logged=[...new Set(S.sessions.flatMap(s=>s.ex.map(x=>x.id)))].filter(id=>byId[id]&&!byId[id].b);
@@ -531,13 +537,7 @@ function vMore(){
  <div class="tabs" style="margin-top:6px">${[['system','Match phone'],['light','Light'],['dark','Dark']].map(([k,l])=>`<button class="${(T.mode||'system')===k?'on':''}" data-act="thmode" data-v="${k}">${l}</button>`).join('')}</div>
  <p class="mute" style="margin-top:14px">Main colour</p><div class="sw">${COLS.map(([k,l,c])=>`<button class="${(T.col||'blue')===k?'on':''}" data-act="thcol" data-v="${k}" aria-label="${l}" aria-pressed="${(T.col||'blue')===k}"><i style="background:${c}"></i>${l}</button>`).join('')}</div></div>
  <div class="card"><h2>Daily calorie limit</h2><form id="goalf" class="row" style="margin-top:10px"><input name="k" inputmode="numeric" value="${g}" aria-label="Daily calorie limit" style="flex:1"><button class="btn b s" type="submit">Save</button></form><p class="mute" style="margin-top:6px">Applies from today. Past days keep the limit they had.</p></div>
- <form class="card" id="statf"><h2>Suggest a limit</h2><p class="mute">Estimate from your stats (Mifflin–St Jeor formula plus training days).</p>
- <div class="q"><p>Goal</p>${segm('goal',[['cut','Lose fat'],['recomp','Maintain'],['build','Build muscle']],P.goal)}</div>
- <div class="q">${segm('sex',[['m','Male'],['f','Female']],P.sex)}</div>
- <div class="g3"><label class="f">Age<input name="age" inputmode="numeric" value="${esc(P.age)}"></label><label class="f">Height cm<input name="h" inputmode="numeric" value="${esc(P.h)}"></label><label class="f">Weight kg<input name="w" inputmode="decimal" value="${esc(P.w)}"></label></div>
- <div class="g2" style="margin-top:14px"><div class="stat"><b>${k0(C.kcal)}</b><span class="mute">Suggested limit</span></div><div class="stat"><b>${C.pro} g</b><span class="mute">Protein target</span></div></div>
- <p class="mute" style="margin-top:6px">Maintenance is about ${k0(C.tdee)} kcal at ${P.days} training days a week.</p>
- <div class="row" style="margin-top:12px"><button class="btn g s" type="submit">Recalculate</button><button class="btn b s" type="button" data-act="usecalc" data-k="${C.kcal}">Use ${k0(C.kcal)} as my limit</button></div></form>
+ <div class="card"><h2>Suggested limit</h2><p class="mute" style="margin-top:4px">Work out a limit from your goal, height, weight, body fat and activity.</p><button class="btn b w" data-act="goalsheet" data-t="suggest">Get a suggested limit</button></div>
  <div class="card"><h2>Body weight</h2><form id="bwf" class="row" style="margin-top:10px"><input name="w" inputmode="decimal" placeholder="Today's weight in kg" aria-label="Body weight in kg" style="flex:1"><button class="btn b s" type="submit">Log</button></form>
  ${bwS.length>1?`<div class="fig"><svg id="c2" role="img" aria-label="Body weight over time"></svg></div><p class="mute">Dots are weigh-ins, the line is the 7-day average.</p>`:'<p class="mute" style="margin-top:10px">Weigh in most mornings. Daily numbers swing; the weekly average is what counts.</p>'}
  ${bwS.slice(-4).reverse().map(b=>`<div class="ex"><span>${fmtD(b.d)}</span><b>${esc(b.w)} kg</b></div>`).join('')}</div>
@@ -600,11 +600,21 @@ function portionSheet(){const F=SH.food,s=SH.s,sg=num(F.sg),unit=F.su||'g';const
  ${SH.entryId?`<div class="row" style="margin-top:10px"><button class="btn g s" data-act="delent">Remove from diary</button>${SH.food.id?'':`<button class="btn g s" data-act="keepent">Save to My foods</button>`}</div>`:''}`}
 function updPortion(){const F=SH.food,s=SH.s;$('#pk').textContent=k0(num(F.k)*s);$('#pmac').textContent=`Protein ${(num(F.p)*s).toFixed(1)} g · Carbs ${(num(F.c)*s).toFixed(1)} g · Fat ${(num(F.f)*s).toFixed(1)} g`;
  const pa=document.querySelector('[data-act=padd]');if(pa)pa.textContent=(SH.entryId?'Save ':'Add ')+k0(num(F.k)*s)+' kcal'}
+function sugVals(){const f=$('#sugf');const o=readForm(f);return{...S.prof,goal:o.goal,rate:o.rate||'mod',sex:o.sex,age:num(o.age),h:num(o.h),w:num(o.w),bf:num(o.bf)||0,life:o.life,days:num(o.days)}}
+function updSug(){const P=sugVals(),R=suggest(P),out=$('#sugout');if(!out)return;
+ if(!(P.age>0&&P.h>0&&P.w>0)){out.innerHTML='<p class="mute">Fill in age, height and weight to see your suggestion.</p>';return}
+ const wk=R.pct/100*P.w;
+ out.innerHTML=`<p class="mute">Suggested daily limit</p><p class="big">${k0(R.kcal)}</p>
+ <div class="ex"><span>Resting burn${R.lbm?' (from lean mass)':''}</span><b class="num">${k0(R.bmr)}</b></div><div class="ex"><span>Maintenance with your activity</span><b class="num">${k0(R.tdee)}</b></div>
+ <div class="ex"><span>${R.adj<0?'Deficit':R.adj>0?'Surplus':'Adjustment'}</span><b class="num">${R.adj>0?'+':R.adj<0?'−':''}${k0(Math.abs(R.adj))}</b></div><div class="ex"><span>Protein target</span><b class="num">${R.pro} g</b></div>
+ <p class="mute" style="margin-top:8px">${R.pct?`Expected change about ${R.pct>0?'+':'−'}${Math.abs(wk).toFixed(2)} kg a week.`:'Aim to hold your weight while you train.'} Check your weekly average weight after 2–3 weeks and adjust by 100–200 kcal if needed.</p>
+ ${R.floored?'<p class="tip">That pace would put you below a safe minimum, so the limit is set at the floor instead. A slower pace is the better option.</p>':''}
+ <button type="button" class="btn w" data-act="usesug" data-k="${R.kcal}">Use ${k0(R.kcal)} kcal as my limit</button>`}
 function updWk(){const t=$('#wkt').value,min=num($('#wkmin').value),i=+$('#wki').value;const kgv=weightOn(cur);
  $('#wkiv').textContent=i;$('#wkil').textContent=i<=3?'Light':i<=6?'Moderate':i<=8?'Hard':'Very hard';$('#wkk').textContent=k0(wkKcal(t,min,i,kgv));$('#wkm').textContent=`About ${met(t,i).toFixed(1)} METs for ${min||0} min`}
 function openPortion(food,opts){const m=document.querySelector('#sheet input[name=meal]:checked');stopLive();
  openSheet(Object.assign({mode:'portion',food,s:1,meal:m?m.value:(SH&&SH.meal)||'s'},opts||{}))}
-function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()=>{if(SH&&SH.mode==='wk'&&$('#wkt'))updWk();if($('#mf'))setBase()});
+function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()=>{if($('#sugf'))updSug();if(SH&&SH.mode==='wk'&&$('#wkt'))updWk();if($('#mf'))setBase()});
  const top=(t)=>`<div class="row sp" style="margin-bottom:12px"><h2>${t}</h2><button class="btn g s" data-act="close">Close</button></div>`;
  if(SH.mode==='add'){
   h=top('Add food · '+fmtLong(cur))+mealSeg(SH.meal)+`<div class="tabs" style="margin-top:14px">${[['saved','My foods'],['scan','Scan'],['manual','Manual']].map(([k,l])=>`<button class="${SH.tab===k?'on':''}" data-act="stab" data-t="${k}">${l}</button>`).join('')}</div>`;
@@ -629,7 +639,18 @@ function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()
   <details class="card"><summary><b>Set up a one-tap Shortcut</b></summary><ol class="cues"><li>In the Shortcuts app, make a new shortcut.</li><li>Add <b>Find Health Samples</b>: Type Steps, Start Date is Today. Add <b>Calculate Statistics</b>: Sum.</li><li>Repeat for Active Energy.</li><li>Add <b>Text</b>: "Steps [first sum], Active [second sum]", then <b>Copy to Clipboard</b>.</li><li>Run it, then paste into the box above.</li></ol></details>`}
  else if(SH.mode==='food'){const f=S.foods.find(x=>x.id===SH.id);
   h=top(f?'Edit food':'New food')+foodForm(f||SH.pre,'food')+(f?`<button class="btn g s" style="margin-top:10px" data-act="delfood">Delete food</button><p class="mute" style="margin-top:6px">Deleting won't change days you've already logged.</p>`:'')}
- else if(SH.mode==='goal'){h=top('Daily calorie limit')+`<form id="goalf"><label class="f">Calories per day<input name="k" inputmode="numeric" value="${goalOn(today())}"></label><p class="mute" style="margin-top:6px">Applies from today. Past days keep the limit they had. Not sure? Use the calculator on the More tab.</p><button class="btn w b" type="submit">Save limit</button></form>`}
+ else if(SH.mode==='goal'){const P=S.prof,gt=SH.gt||'manual';
+  h=top('Daily calorie limit')+`<div class="tabs">${[['manual','Enter my own'],['suggest','Suggest one for me']].map(([k,l])=>`<button class="${gt===k?'on':''}" data-act="gtab" data-t="${k}">${l}</button>`).join('')}</div>`;
+  if(gt==='manual')h+=`<form id="goalf"><label class="f">Calories per day<input name="k" inputmode="numeric" value="${goalOn(today())}"></label><p class="mute" style="margin-top:6px">Applies from today. Past days keep the limit they had.</p><button class="btn w b" type="submit">Save limit</button></form>`;
+  else{const seg=(name,opts,val)=>`<div class="seg">${opts.map(([v,l])=>`<label><input type="radio" name="${name}" value="${v}" ${String(val)===String(v)?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
+   const rl=RATES[P.goal]||RATES.recomp;
+   h+=`<form id="sugf"><div class="q"><p>Goal</p>${seg('goal',[['cut','Lose fat'],['recomp','Maintain / recomp'],['build','Build muscle']],P.goal)}</div>
+   ${rl.length>1?`<div class="q"><p>Pace</p><div class="seg" style="display:grid;gap:8px">${rl.map(([k,l,d])=>`<label><input type="radio" name="rate" value="${k}" ${(P.rate||'mod')===k?'checked':''}><span style="display:block">${l}<small>${d}</small></span></label>`).join('')}</div></div>`:''}
+   <div class="q"><p>About you</p>${seg('sex',[['m','Male'],['f','Female']],P.sex||'m')}</div>
+   <div class="g2"><label class="f">Age<input name="age" inputmode="numeric" value="${esc(P.age||'')}"></label><label class="f">Height cm<input name="h" inputmode="decimal" value="${esc(P.h||'')}"></label><label class="f">Weight kg<input name="w" inputmode="decimal" value="${esc(P.w||'')}"></label><label class="f">Body fat % <span style="opacity:.7">(optional)</span><input name="bf" inputmode="decimal" value="${esc(P.bf||'')}" placeholder="e.g. 20"></label></div>
+   <div class="q"><p>Daily activity outside workouts</p><div class="seg" style="display:grid;gap:8px">${LIFE.map(([k,l,d])=>`<label><input type="radio" name="life" value="${k}" ${(P.life||'desk')===k?'checked':''}><span style="display:block">${l}<small>${d}</small></span></label>`).join('')}</div></div>
+   <div class="q"><p>Workouts per week</p>${seg('days',[[0,'0'],[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5'],[6,'6+']],P.wdays??P.days??3)}</div>
+   <div class="card" id="sugout" style="margin-top:16px"></div></form>`}}
  el.innerHTML=h}
 const LIVE_OK=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&window.isSecureContext;
 function scanPane(){const s=SH.scan||{};
@@ -651,6 +672,7 @@ function setBase(){const f=$('#mf');if(!f)return;BASE={sg:num(f.sg.value),k:num(
 function scaleForm(){const f=$('#mf');if(!f||!BASE)return;const ns=num(f.sg.value);if(!(BASE.sg>0)||!(ns>0))return;const r=ns/BASE.sg;
  f.k.value=Math.round(BASE.k*r);for(const x of['p','c','f'])if(BASE[x]||f[x].value!=='')f[x].value=+(BASE[x]*r).toFixed(1);
  const h=$('#sghint');if(h)h.textContent=`Scaled from ${BASE.sg} to ${ns}: ${Math.round(BASE.k*r)} kcal.`}
+function restoreSug(o){setTimeout(()=>{const f=$('#sugf');if(!f)return;for(const k of['age','h','w','bf'])if(o[k]!=null)f[k].value=o[k];for(const k of['sex','life','days'])if(o[k]!=null){const r=f.querySelector(`input[name=${k}][value="${o[k]}"]`);if(r)r.checked=true}updSug()},0)}
 function readForm(f){const fd=new FormData(f);const o={};for(const[k,v]of fd.entries())o[k]=typeof v==='string'?v.trim():v;return o}
 
 /* ---------- Barcode and label reading ---------- */
@@ -794,7 +816,9 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  else if(a==='newfood')openSheet({mode:'food',id:null,pre:null});
  else if(a==='editfood')openSheet({mode:'food',id:b.dataset.id});
  else if(a==='delfood'){const old=S.foods.slice();S.foods=S.foods.filter(f=>f.id!==SH.id);saveCore();closeSheet();render();toast('Food deleted',()=>{S.foods=old;saveCore()})}
- else if(a==='goalsheet')openSheet({mode:'goal'});
+ else if(a==='goalsheet')openSheet({mode:'goal',gt:b.dataset.t||'manual'});
+ else if(a==='gtab'){SH.gt=b.dataset.t;renderSheet()}
+ else if(a==='usesug'){const P=sugVals();Object.assign(S.prof,{goal:P.goal,rate:P.rate,sex:P.sex,age:P.age,h:P.h,w:P.w,bf:P.bf,life:P.life,wdays:P.days});setGoal(+b.dataset.k);closeSheet();render();toast('Daily limit set to '+k0(+b.dataset.k))}
  else if(a==='usecalc'){setGoal(+b.dataset.k);render();toast('Daily limit set to '+k0(+b.dataset.k))}
  else if(a==='bcmanual'){SH.pre={bc:SH.scan.code};SH.tab='manual';renderSheet()}
  else if(a==='estimate'){const q=($('#estq')||{}).value;estimate((q||'').trim())}
@@ -830,6 +854,7 @@ document.addEventListener('input',ev=>{const t=ev.target;
  else if(t.id==='sq'){SH.q=t.value;$('#slist').innerHTML=foodRows(sortedFoods(SH.q),'add')}
  else if(t.id==='foodq'){foodQ=t.value;$('#foodlist').innerHTML=foodRows(sortedFoods(foodQ),'manage')}
  else if(t.id==='libq'){libQ=t.value;const L=EX.filter(e=>(!libM||e.m===libM)&&(!libQ||e.n.toLowerCase().includes(libQ.toLowerCase())));$('#liblist').innerHTML=L.map(e=>`<details class="ex" style="display:block"><summary><b style="font-weight:600">${esc(e.n)}</b><br><span class="mute">${MUS[e.m]} · ${e.eq.map(q=>EQN[q]).join(', ')}</span></summary><ul class="cues">${e.c.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>${vidLinks(e)}</details>`).join('')||'<p class="empty">No exercises match.</p>'}
+ else if(t.form&&t.form.id==='sugf'){if(t.name==='goal'){const P=sugVals();S.prof.goal=P.goal;const keep=readForm(t.form);SH.keep=keep;renderSheet();restoreSug(keep)}else updSug()}
  else if(t.name==='meal'&&SH)SH.meal=t.value;
  else if(t.form&&t.form.id==='mf'&&t.name==='sg')scaleForm();
  else if(t.form&&t.form.id==='mf'&&['k','p','c','f'].includes(t.name))setBase();
