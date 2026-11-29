@@ -692,18 +692,23 @@ function describePane(){const A=SH.ai||{};
  if(A.err)h+=`<p class="tip" role="alert">${esc(A.err)}</p>`;
  if(A.items&&A.items.length){const tot=A.items.reduce((a,x)=>a+(x.on?num(x.k):0),0);const n=A.items.filter(x=>x.on).length;
   h+=`<div class="card"><div class="row sp"><h3>Estimate</h3><b class="num" id="aitot">${k0(tot)} kcal</b></div>
-  ${A.items.map((x,i)=>`<div class="food a" style="grid-template-columns:auto minmax(0,1fr) 84px"><input type="checkbox" data-aion="${i}" ${x.on?'checked':''} aria-label="Include ${esc(x.n)}"><div class="nm"><b style="font-weight:600">${esc(x.n)}</b><br><span class="mute">${esc(x.u)}${num(x.sg)?' · '+esc(x.sg)+' g':''} · P ${esc(x.p)} · C ${esc(x.c)} · F ${esc(x.f)}</span></div><label class="mute" style="font-size:12px">kcal<input data-aik="${i}" inputmode="numeric" value="${esc(x.k)}" style="text-align:right;padding:8px"></label></div>`).join('')}
+  ${A.items.map((x,i)=>`<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row" style="flex-wrap:nowrap"><input type="checkbox" data-aion="${i}" ${x.on?'checked':''} aria-label="Include this item"><input data-ain="${i}" value="${esc(x.n)}" aria-label="Food name" style="font-weight:600"></div>
+  <div class="g3" style="margin-top:8px"><label class="mute" style="font-size:12px">Portion<input data-aiu="${i}" value="${esc(x.u)}" style="padding:8px"></label>${x.g0?`<label class="mute" style="font-size:12px">Amount (g)<input data-aig="${i}" inputmode="decimal" value="${esc(x.sg)}" style="text-align:right;padding:8px"></label>`:`<label class="mute" style="font-size:12px">Servings<input data-aim="${i}" inputmode="decimal" value="${esc(x.mult)}" style="text-align:right;padding:8px"></label>`}<label class="mute" style="font-size:12px">kcal<input data-aik="${i}" inputmode="numeric" value="${esc(x.k)}" style="text-align:right;padding:8px"></label></div>
+  <div class="row sp" style="margin-top:4px"><span class="mute" id="aimac${i}">P ${esc(x.p)} · C ${esc(x.c)} · F ${esc(x.f)}</span>${x.g0?`<span class="row" style="gap:4px">${[.5,.75,1,1.5,2].map(f=>`<button type="button" class="btn g s" style="min-height:36px;padding:4px 8px;font-size:13px" data-act="aiscale" data-i="${i}" data-f="${f}">${({.5:'½',.75:'¾',1:'1×',1.5:'1½',2:'2×'})[f]}</button>`).join('')}</span>`:''}</div></div>`).join('')}
   ${A.note?`<p class="mute" style="margin-top:8px">${esc(A.note)}</p>`:''}
   <p class="tip">These are AI estimates. Check against the packet or menu where you can, and fix any number before adding.</p>
   <label class="row" style="margin-top:10px;gap:8px"><input type="checkbox" id="aisave"> Also save each item to My foods</label>
   <button class="btn w" data-act="aiadd" id="aiaddb" ${n?'':'disabled'}>Add ${n} item${n===1?'':'s'} · ${k0(tot)} kcal</button></div>`}
  return h}
+function aiApply(i,r,setInput){const x=SH.ai.items[i];x.mult=+r.toFixed(3);if(x.g0)x.sg=Math.round(x.g0*r);x.k=Math.round(x.k0*r);x.p=+(x.p0*r).toFixed(1);x.c=+(x.c0*r).toFixed(1);x.f=+(x.f0*r).toFixed(1);
+ const k=document.querySelector(`[data-aik="${i}"]`);if(k)k.value=x.k;if(setInput){const g=document.querySelector(`[data-aig="${i}"]`);if(g)g.value=x.sg;const m=document.querySelector(`[data-aim="${i}"]`);if(m)m.value=x.mult}
+ const mc=$('#aimac'+i);if(mc)mc.textContent=`P ${x.p} · C ${x.c} · F ${x.f}`;aiTotals()}
 function aiTotals(){const A=SH.ai;if(!A||!A.items)return;const tot=A.items.reduce((a,x)=>a+(x.on?num(x.k):0),0),n=A.items.filter(x=>x.on).length;
  const t=$('#aitot');if(t)t.textContent=k0(tot)+' kcal';const b=$('#aiaddb');if(b){b.textContent=`Add ${n} item${n===1?'':'s'} · ${k0(tot)} kcal`;b.disabled=!n}}
 async function aiMeal(){const q=($('#mealq')||{}).value||'';SH.mq=q.trim();if(!SH.mq){toast('Describe the food first');return}
  SH.ai={busy:1};renderSheet();
  try{const r=await API('/ai',{method:'POST',body:{kind:'meal',text:SH.mq}});const o=parseJSON(r.text);
-  const items=((o&&o.items)||[]).map(x=>({n:String(x.name||'Item').slice(0,80),u:String(x.portion||'1 portion').slice(0,40),sg:num(x.grams)>0?Math.round(num(x.grams)):0,k:Math.round(num(x.kcal)),p:+num(x.protein).toFixed(1),c:+num(x.carbs).toFixed(1),f:+num(x.fat).toFixed(1),on:true})).filter(x=>x.k>0||x.n);
+  const items=((o&&o.items)||[]).map(x=>({n:String(x.name||'Item').slice(0,80),u:String(x.portion||'1 portion').slice(0,40),sg:num(x.grams)>0?Math.round(num(x.grams)):0,k:Math.round(num(x.kcal)),p:+num(x.protein).toFixed(1),c:+num(x.carbs).toFixed(1),f:+num(x.fat).toFixed(1),on:true,mult:1})).map(x=>({...x,g0:x.sg,k0:x.k,p0:x.p,c0:x.c,f0:x.f})).filter(x=>x.k>0||x.n);
   if(!SH)return;SH.ai=items.length?{items,note:o.note?String(o.note).slice(0,200):''}:{err:'Couldn’t work that one out. Try describing it a different way.'}}
  catch(e){if(SH)SH.ai={err:e.message||'The AI service didn’t answer. Try again.'}}
  if(SH)renderSheet()}
@@ -911,6 +916,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  else if(a==='usecalc'){setGoal(+b.dataset.k);render();toast('Daily limit set to '+k0(+b.dataset.k))}
  else if(a==='bcmanual'){SH.pre={bc:SH.scan.code};SH.tab='manual';renderSheet()}
  else if(a==='aimeal')aiMeal();
+ else if(a==='aiscale'){aiApply(+b.dataset.i,+b.dataset.f,true)}
  else if(a==='aiadd'){const A=SH.ai;if(!A||!A.items)return;const save=$('#aisave')&&$('#aisave').checked;const m=document.querySelector('#sheet input[name=meal]:checked');const meal=m?m.value:SH.meal;const d=cur;const ids=[];let tot=0;
   for(const x of A.items.filter(x=>x.on)){let src={n:x.n,u:x.u,k:num(x.k),p:x.p,c:x.c,f:x.f,sg:x.sg,su:'g'};if(save){src={id:rid(),...src,uses:0,last:0};S.foods.push(src)}const e=addEntry(src,1,meal,d);ids.push(e.id);tot+=kOf(e)}
   if(save)saveCore();closeSheet();render();toast(`Added ${ids.length} item${ids.length===1?'':'s'} · ${k0(tot)} kcal`,()=>setDay(d,dayList(d).filter(x=>!ids.includes(x.id))))}
@@ -950,6 +956,10 @@ document.addEventListener('input',ev=>{const t=ev.target;
  else if(t.id==='libq'){libQ=t.value;const L=EX.filter(e=>(!libM||e.m===libM)&&(!libQ||e.n.toLowerCase().includes(libQ.toLowerCase())));$('#liblist').innerHTML=L.map(e=>`<details class="ex" style="display:block"><summary><b style="font-weight:600">${esc(e.n)}</b><br><span class="mute">${MUS[e.m]} · ${e.eq.map(q=>EQN[q]).join(', ')}</span></summary><ul class="cues">${e.c.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>${vidLinks(e)}</details>`).join('')||'<p class="empty">No exercises match.</p>'}
  else if(t.dataset&&t.dataset.aion!=null&&SH&&SH.ai){SH.ai.items[+t.dataset.aion].on=t.checked;aiTotals()}
  else if(t.dataset&&t.dataset.aik!=null&&SH&&SH.ai){SH.ai.items[+t.dataset.aik].k=Math.round(num(t.value));aiTotals()}
+ else if(t.dataset&&t.dataset.aig!=null&&SH&&SH.ai){const x=SH.ai.items[+t.dataset.aig];const g=num(t.value);if(g>0)aiApply(+t.dataset.aig,g/x.g0,false)}
+ else if(t.dataset&&t.dataset.aim!=null&&SH&&SH.ai){const v=num(t.value);if(v>0)aiApply(+t.dataset.aim,v,false)}
+ else if(t.dataset&&t.dataset.ain!=null&&SH&&SH.ai){SH.ai.items[+t.dataset.ain].n=t.value.slice(0,80)}
+ else if(t.dataset&&t.dataset.aiu!=null&&SH&&SH.ai){SH.ai.items[+t.dataset.aiu].u=t.value.slice(0,40)}
  else if(t.id==='mealq'&&SH)SH.mq=t.value;
  else if(t.form&&t.form.id==='sugf'){if(t.name==='goal'){const P=sugVals();S.prof.goal=P.goal;const keep=readForm(t.form);SH.keep=keep;renderSheet();restoreSug(keep)}else updSug()}
  else if(t.name==='meal'&&SH)SH.meal=t.value;
