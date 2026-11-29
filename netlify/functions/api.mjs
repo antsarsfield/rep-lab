@@ -10,6 +10,7 @@
 //   OFF_CONTACT        email shown to Open Food Facts in the User-Agent header
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
+import Anthropic from "@anthropic-ai/sdk";
 
 const MAXAGE = 60 * 60 * 24 * 30; // 30 days
 const UNAME = /^[a-z0-9_.-]{3,32}$/;
@@ -23,7 +24,7 @@ const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 const fail = (status, error) => json({ error }, status);
 const secret = () => process.env.SESSION_SECRET || "";
-const features = () => ({ ai: !!process.env.ANTHROPIC_API_KEY });
+const features = () => ({ ai: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_BASE_URL) });
 
 /* ---------- passwords and sessions ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString("hex");
@@ -160,31 +161,41 @@ function cleanFood(b, by) {
 
 /* ---------- Claude (optional) ---------- */
 const LABEL_PROMPT = 'You read food packaging nutrition labels (UK/EU style). From the photo, reply with only JSON: {"name": product name if visible else "", "serving": serving description such as "1 bar" or "100g", "serving_grams": weight of that serving in g or ml as a number, "kcal": kilocalories for that serving, "protein": grams, "carbs": grams, "fat": grams}. Prefer the per-serving or per-pack column when present; otherwise use per 100g with serving "100g". Use kcal, never kJ. If you cannot read a nutrition table, reply {"error":"short reason"}.';
+const MEAL_PROMPT = (q) => `You estimate nutrition for a UK calorie-tracking app. The user ate: "${q}".
+Split it into its separate foods (e.g. "eggs benedict with two eggs on two crumpets" = 2 poached eggs, 2 crumpets, hollandaise, ham or bacon if usual). If it names a specific branded product (e.g. "Tesco Caesar wrap"), give that product's typical label values as one item.
+Reply with only JSON: {"items":[{"name": short name, "portion": portion description e.g. "2 large eggs", "grams": total grams as a number, "kcal": number, "protein": grams, "carbs": grams, "fat": grams}], "note": one short sentence on any assumption}.
+Use typical UK portion sizes when amounts aren't given. Numbers only, no ranges.`;
+let anthropic = null;
+const MODELS = () => [process.env.AI_MODEL, "claude-haiku-5-5", "claude-sonnet-5-5"].filter(Boolean);
+async function callClaude(content, maxTokens) {
+  anthropic = anthropic || new Anthropic(); // Netlify AI Gateway injects ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL
+  let last;
+  for (const model of MODELS()) {
+    try {
+      const msg = await anthropic.messages.create({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] });
+      return (msg.content || []).map((c) => c.text || "").join("");
+    } catch (e) { last = e; if (!(e && (e.status === 404 || e.status === 400))) break; }
+  }
+  throw last;
+}
 async function askClaude(u, b) {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return fail(501, "AI features are not set up on this server.");
+  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_BASE_URL) return fail(501, "AI features aren't switched on for this site.");
   const day = iso(new Date());
   if (u.aiDay !== day) { u.aiDay = day; u.aiCount = 0; }
-  if (u.aiCount >= 60) return fail(429, "Daily limit for label reading reached.");
-  let content;
+  if (u.aiCount >= 80) return fail(429, "Daily limit for AI estimates reached. Try again tomorrow.");
+  let content, max = 500;
   if (b.kind === "label") {
     const img = String(b.image || "");
     if (!/^[A-Za-z0-9+/=]+$/.test(img) || img.length > 650_000) return fail(400, "Bad image");
     content = [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: LABEL_PROMPT }];
-  } else if (b.kind === "estimate") {
-    const q = String(b.text || "").replace(/"/g, "'").slice(0, 200);
+  } else if (b.kind === "meal" || b.kind === "estimate") {
+    const q = String(b.text || "").replace(/"/g, "'").slice(0, 400).trim();
     if (!q) return fail(400, "Describe the food");
-    content = `Estimate the nutrition of this food as typically sold or served in the UK: "${q}". Reply with only JSON: {"name": short name, "serving": the portion you assumed e.g. "1 roll", "serving_grams": its weight in g as a number, "kcal": number, "protein": grams, "carbs": grams, "fat": grams}.`;
+    content = MEAL_PROMPT(q); max = 900;
   } else return fail(400, "Unknown request");
   u.aiCount++; await putUser(u);
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: process.env.AI_MODEL || "claude-haiku-5-5", max_tokens: 400, messages: [{ role: "user", content }] }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) return fail(502, "Claude request failed");
-  return json({ text: (j.content || []).map((c) => c.text || "").join("") });
+  try { return json({ text: await callClaude(content, max) }); }
+  catch (e) { console.error("AI error", e && e.status, e && e.message); return fail(502, "The AI service didn't answer. Try again in a moment."); }
 }
 
 /* ---------- router ---------- */
