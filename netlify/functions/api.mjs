@@ -288,6 +288,16 @@ function parseHealth(b, tz) {
   const days = {};
   const day = (d) => (days[d] = days[d] || {});
   const today = localDate(Date.now(), tz);
+  // Shortcuts may send a total ("5234"), text with units ("5,234 steps") or the raw list of samples.
+  // Lists of plain values (not Android objects) are added up, so either way works.
+  const plainList = (v) => Array.isArray(v) && v.every((x) => x == null || typeof x !== "object");
+  const tot = (v) => {
+    if (plainList(v)) return v.reduce((a, x) => a + tot(x), 0);
+    if (typeof v === "string") { const m = v.replace(/,/g, "").match(/-?\d+(\.\d+)?/); const n = m ? +m[0] : 0; return /\bkj\b/i.test(v) ? n / 4.184 : n; }
+    return num(v);
+  };
+  if (plainList(b.steps)) b.steps = tot(b.steps);
+  for (const k of ["steps", "active", "activeEnergy"]) if (b[k] != null && (!Array.isArray(b[k]) || plainList(b[k]))) b[k] = tot(b[k]);
   // 1) Simple daily totals (iPhone Shortcut): { date?, steps, active, workouts?: [{ type, minutes, kcal }] }
   if (b.steps != null && !Array.isArray(b.steps) || b.active != null || b.activeEnergy != null) {
     const d = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? b.date : today, D = day(d);

@@ -228,6 +228,24 @@ th{font-weight:500}
 .timer button{background:color-mix(in oklch,var(--bg) 18%,transparent);color:var(--bg);border-radius:var(--radius)}
 .sw i{box-shadow:inset 0 0 0 1px rgb(0 0 0 / .12),var(--shadow)}
 .video{border-radius:calc(var(--radius) + 4px)}
+
+.gd{margin-top:10px;display:grid;gap:14px}
+.gs{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start}
+.gs p{margin:4px 0 0}
+.gn{width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
+.sc{margin-top:8px;background:#1c1c1e;color:#fff;border-radius:16px;padding:4px 0;font-size:14px;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.sc .sch,.sc .scr{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 14px}
+.sc .scr{border-top:1px solid #38383a;justify-content:space-between}
+.sc .sch+.sch{border-top:1px solid #38383a}
+.sc.mini{font-size:13px}
+.scv{color:#0a84ff;background:rgba(10,132,255,.15);border-radius:8px;padding:2px 8px;display:inline-flex;align-items:center;gap:4px;word-break:break-all}
+.sci{width:22px;height:22px;border-radius:6px;background:#8e8e93;color:#fff;display:inline-grid;place-items:center;font-size:10px;flex:none;letter-spacing:-2px}
+.sci.red{background:#fff;color:#ff375f;font-size:14px;letter-spacing:0}
+.sci.grn{background:#30d158;font-size:13px;letter-spacing:0}
+.sci.sm{width:16px;height:16px;font-size:8px}
+.sctick{color:#0a84ff;font-weight:700}
+.scm{width:20px;height:20px;border-radius:50%;background:#ff453a;color:#fff;display:inline-grid;place-items:center;font-weight:700;margin-right:6px}
+.scr>.scm+*{margin-right:auto}
 </style>
 </head>
 <body>
@@ -726,13 +744,27 @@ function healthCard(){if(VIEW)return'';if(!HC){HC={loading:1};API('/health-code'
   <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="hcurl" readonly value="${esc(H.url)}" aria-label="Sync link" style="font-size:13px"><button class="btn b s" data-act="hccopy">Copy</button></div>`;
  h+=`<div class="row" style="margin-top:10px"><button class="btn ${H.has?'g':'b'} s" data-act="hcnew">${H.has?'Make a new sync link':'Turn on Health sync'}</button>${H.has?'<button class="lk" data-act="hcoff">Turn off</button>':''}</div>
  ${H.has&&!H.url?'<p class="mute" style="margin-top:6px">Lost your link? Make a new one, and the old one stops working.</p>':''}
- <details style="margin-top:12px"><summary class="lk">iPhone: set up with Shortcuts (free, 3 minutes)</summary><ol class="cues">
- <li>Tap <b>Turn on Health sync</b> above and copy the link.</li>
- <li>Open the <b>Shortcuts</b> app → <b>Automation</b> → <b>+</b> → <b>Time of Day</b>. Pick 9:30 pm, <b>Daily</b>, and <b>Run Immediately</b>. Then <b>New Blank Automation</b>.</li>
- <li>Add <b>Find Health Samples</b>: Type <b>Steps</b>, Start Date <b>is today</b>. Then add <b>Calculate Statistics</b> set to <b>Sum</b>.</li>
- <li>Add <b>Find Health Samples</b> again for <b>Active Energy</b>, today, followed by <b>Calculate Statistics</b>, Sum.</li>
- <li>Add <b>Get Contents of URL</b>. Paste your link, tap <b>Show More</b>, set Method to <b>POST</b> and Request Body to <b>JSON</b>. Add two Number fields: <b>steps</b> = the first Statistics result, <b>active</b> = the second.</li>
- <li>Tap <b>Done</b>. Run it once by hand to allow Health access; your Diary shows the numbers within a minute.</li></ol>
+ <details style="margin-top:12px"><summary class="lk">iPhone: set up with Shortcuts (free, about 5 minutes)</summary>
+ <p class="mute" style="margin-top:8px">The pictures are drawings of what you'll see in the Shortcuts app. Blue words are things you tap.</p>
+ <div class="gd">
+ <div class="gs"><span class="gn">1</span><div><b>Copy your sync link</b><p>Tap <b>Turn on Health sync</b> above (or <b>Make a new sync link</b>), then <b>Copy</b>.</p></div></div>
+ <div class="gs"><span class="gn">2</span><div><b>Start a new automation</b><p>Open the <b>Shortcuts</b> app. Tap <b>Automation</b> at the bottom, then <b>+</b> at the top right. Choose <b>Time of Day</b>.</p>
+  <div class="sc"><div class="scr">Time of Day <span class="scv">9:30 pm</span></div><div class="scr">Repeat <span class="scv">Daily</span></div><div class="scr"><span>Run Immediately</span><span class="sctick">✓</span></div></div>
+  <p>Set it like this, tap <b>Next</b>, then <b>New Blank Automation</b>.</p></div></div>
+ <div class="gs"><span class="gn">3</span><div><b>Get today's steps</b><p>Tap <b>Add Action</b>, search <b>Find Health Samples</b> and tap it. Tap <b>Type</b> and pick <b>Steps</b>. Tap <b>Add Filter</b> if needed so it says <b>Start Date is today</b>.</p>
+  <div class="sc"><div class="sch"><span class="sci red">♥</span>Find <span class="scv">Health Samples</span></div><div class="scr">Type is <span class="scv">Steps</span></div><div class="scr">Start Date <span class="scv">is today</span></div></div></div></div>
+ <div class="gs"><span class="gn">4</span><div><b>Add them up</b><p>Search <b>Calculate Statistics</b> and tap it. Tap <b>Average</b> and change it to <b>Sum</b>.</p>
+  <div class="sc"><div class="sch"><span class="sci">▮▮</span>Calculate the <span class="scv">Sum</span> of <span class="scv">Health Samples</span></div></div></div></div>
+ <div class="gs"><span class="gn">5</span><div><b>Do the same for calories</b><p>Repeat steps 3 and 4, but pick <b>Active Energy</b> instead of Steps. You now have four blocks:</p>
+  <div class="sc mini"><div class="sch"><span class="sci red">♥</span>Find Health Samples · <b>Steps</b></div><div class="sch"><span class="sci">▮▮</span>Calculate the Sum ← <b>Sum 1</b></div><div class="sch"><span class="sci red">♥</span>Find Health Samples · <b>Active Energy</b></div><div class="sch"><span class="sci">▮▮</span>Calculate the Sum ← <b>Sum 2</b></div></div></div></div>
+ <div class="gs"><span class="gn">6</span><div><b>Send it to Rep Lab</b><p>Search <b>Get Contents of URL</b> and tap it. Tap the blue <b>URL</b> and paste your link. Tap the little <b>›</b> arrow to show more, then set <b>Method</b> to <b>POST</b> and <b>Request Body</b> to <b>JSON</b>.</p>
+  <div class="sc"><div class="sch"><span class="sci grn">⇩</span>Get contents of <span class="scv">https://…/api/health?code=…</span></div><div class="scr">Method <span class="scv">POST</span></div><div class="scr">Request Body <span class="scv">JSON</span></div></div></div></div>
+ <div class="gs"><span class="gn">7</span><div><b>Add the two numbers</b><p>Tap <b>Add new field</b> → <b>Number</b>. Type <b>steps</b> as the key. Tap the value box, delete any <b>0</b>, then tap <b>Select Variable</b> (above the keyboard) and tap the <b>first Calculate the Sum</b> block.</p>
+  <p>Add another Number field called <b>active</b> and pick the <b>second Calculate the Sum</b> block.</p>
+  <div class="sc"><div class="scr"><span class="scm">−</span>steps <span class="scv"><span class="sci sm">▮▮</span> Statistics</span></div><div class="scr"><span class="scm">−</span>active <span class="scv"><span class="sci sm">▮▮</span> Statistics</span></div></div>
+  <p class="tip">Right: a grey <b>▮▮ chart</b> icon. Not quite: a red <b>♥ Health Samples</b> icon means you tapped a Find block. Tap the bubble, <b>Clear</b>, and pick the Calculate block instead. Each bubble should come from a <b>different</b> Calculate block.</p></div></div>
+ <div class="gs"><span class="gn">8</span><div><b>Test it</b><p>Tap <b>Done</b>. Open the automation and press <b>▶</b> at the bottom. Tap <b>Allow</b> when it asks for Health access. Open your Diary here: today's steps and active calories appear within a minute, and <b>Last sync</b> above updates.</p></div></div>
+ </div>
  <p class="mute">Prefer an app? <b>Health Auto Export</b> (App Store, paid tier) can send to the same link automatically: choose a REST API automation, paste the link, JSON format, Steps and Active Energy, plus Workouts.</p></details>
  <details style="margin-top:8px"><summary class="lk">Android: set up with HC Webhook (free)</summary><ol class="cues">
  <li>Make sure your fitness app shares with <b>Health Connect</b>. In Samsung Health: Settings → Health Connect, and allow Steps, Active calories and Exercise. Google Fit and Fitbit have the same option.</li>
