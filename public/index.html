@@ -337,7 +337,8 @@ function weightOn(d){let w=+S.prof.w||80;for(const b of [...S.bw].sort((x,y)=>x.
 const met=(t,i)=>{const a=actBy[t]||actBy.other;return a[2]+(a[3]-a[2])*(Math.min(10,Math.max(1,num(i)))-1)/9};
 const wkKcal=(t,min,i,kg)=>Math.round((met(t,i)-1)*kg*num(min)/60);
 function bmrOn(d){const P=S.prof,w=weightOn(d),bf=num(P.bf);if(bf>3&&bf<60)return 370+21.6*w*(1-bf/100);return 10*w+6.25*(+P.h||175)-5*(+P.age||30)+(P.sex==='f'?-161:5)}
-function activeOn(d){const a=actOf(d),kg=weightOn(d);const wk=(a.w||[]).reduce((s,w)=>s+num(w.k),0);const st=Math.round(num(a.st)*.04*kg/70);
+const wK=(w,d)=>w.k!=null&&isFinite(+w.k)?num(w.k):wkKcal(w.t,w.min,w.i||6,weightOn(d));
+function activeOn(d){const a=actOf(d),kg=weightOn(d);const wk=(a.w||[]).reduce((s,w)=>s+wK(w,d),0);const st=Math.round(num(a.st)*.04*kg/70);
  if(num(a.ae)>0)return{k:num(a.ae),src:'health',st,wk};return{k:st+wk,src:'est',st,wk}}
 function burnOn(d){return Math.round(bmrOn(d)+activeOn(d).k+.1*dayKcal(d))}
 function loggedDays(){const out=[];for(const ym in LOG)for(const d in LOG[ym].days)if(LOG[ym].days[d].length)out.push(d);return out.sort()}
@@ -417,10 +418,10 @@ function vDiary(){
  const A=actOf(cur),act=activeOn(cur),burn=burnOn(cur),bal=eaten-burn;
  const actCard=`<article class="card"><div class="row sp"><h2>Activity</h2><b class="num">${k0(act.k)} kcal</b></div>
  <div class="ex"><span>Steps${num(A.st)?'':' <span class="mute">(not entered)</span>'}</span><b class="num">${num(A.st)?k0(A.st):'–'}</b></div>
- ${num(A.ae)?`<div class="ex"><span>Active energy (Apple Health)</span><b class="num">${k0(A.ae)}</b></div>`:''}
- ${(A.w||[]).map(w=>`<button class="ent" data-act="editwk" data-id="${esc(w.id)}"><span><b style="font-weight:600">${esc((actBy[w.t]||actBy.other)[1])}</b><br><span class="mute">${esc(w.min)} min · intensity ${esc(w.i)}/10</span></span><b>${k0(w.k)}</b></button>`).join('')}
+ ${num(A.ae)?`<div class="ex"><span>Active energy (Health)${A.src==='health'&&A.hu?` <span class="mute">· synced ${new Date(A.hu).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</span>`:''}</span><b class="num">${k0(A.ae)}</b></div>`:''}
+ ${(A.w||[]).map(w=>`<button class="ent" data-act="editwk" data-id="${esc(w.id)}"><span><b style="font-weight:600">${esc(w.label||(actBy[w.t]||actBy.other)[1])}</b><br><span class="mute">${esc(w.min)} min${w.h?' · from Health':' · intensity '+esc(w.i)+'/10'}</span></span><b>${k0(wK(w,cur))}</b></button>`).join('')}
  <div class="row" style="margin-top:6px"><button class="btn b s" data-act="addwk">+ Add workout</button><button class="btn g s" data-act="health">Steps & Health</button></div>
- ${num(A.ae)&&(A.w||[]).length?'<p class="mute" style="margin-top:8px">Apple Health’s active energy already includes workouts tracked by your phone or watch, so it replaces the steps and workout estimates for this day.</p>':''}
+ ${num(A.ae)&&(A.w||[]).length?'<p class="mute" style="margin-top:8px">Health’s active energy already includes workouts tracked by your phone or watch, so it replaces the steps and workout estimates for this day.</p>':''}
  ${list.length?`<p class="tip">Estimated burn today ${k0(burn)} kcal (resting ${k0(bmrOn(cur))} + activity ${k0(act.k)} + digestion). Eaten minus burned: <b>${bal>0?'+':'−'}${k0(Math.abs(bal))} kcal</b>, a predicted ${kg(bal)} for the day.</p>`:''}</article>`;
  const yest=dayList(addD(cur,-1));
  const meals=MEALS.map(([m,label])=>{const es=list.filter(e=>e.m===m);const tot=es.reduce((a,e)=>a+kOf(e),0);const ym=yest.filter(e=>e.m===m);
@@ -554,6 +555,31 @@ function vWorkout(){
 
 /* ---------- More ---------- */
 let progEx='';
+let HC=null;
+function healthCard(){if(VIEW)return'';if(!HC){HC={loading:1};API('/health-code').then(r=>{HC=r;if(tab==='more')render()}).catch(()=>{HC={err:1}})}
+ const H=HC||{};let h=`<div class="card"><div class="row sp"><h2>Health sync</h2><span class="pill ${H.has?'gr':''}">${H.loading?'…':H.has?(H.last?'Last sync '+esc(fmtWhenShort(H.last)):'Waiting for first sync'):'Off'}</span></div>
+ <p class="mute" style="margin-top:4px">Send steps, active calories and workouts from your phone's health app automatically, every day. Works with Apple Health on iPhone and Health Connect on Android (Samsung Health, Google Fit, Fitbit and others).</p>`;
+ if(H.url)h+=`<p class="tip" style="margin-top:10px"><b>Your sync link.</b> Copy it now: it's only shown once. Anyone with it can add activity to your diary, so keep it private.</p>
+  <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="hcurl" readonly value="${esc(H.url)}" aria-label="Sync link" style="font-size:13px"><button class="btn b s" data-act="hccopy">Copy</button></div>`;
+ h+=`<div class="row" style="margin-top:10px"><button class="btn ${H.has?'g':'b'} s" data-act="hcnew">${H.has?'Make a new sync link':'Turn on Health sync'}</button>${H.has?'<button class="lk" data-act="hcoff">Turn off</button>':''}</div>
+ ${H.has&&!H.url?'<p class="mute" style="margin-top:6px">Lost your link? Make a new one, and the old one stops working.</p>':''}
+ <details style="margin-top:12px"><summary class="lk">iPhone: set up with Shortcuts (free, 3 minutes)</summary><ol class="cues">
+ <li>Tap <b>Turn on Health sync</b> above and copy the link.</li>
+ <li>Open the <b>Shortcuts</b> app → <b>Automation</b> → <b>+</b> → <b>Time of Day</b>. Pick 9:30 pm, <b>Daily</b>, and <b>Run Immediately</b>. Then <b>New Blank Automation</b>.</li>
+ <li>Add <b>Find Health Samples</b>: Type <b>Steps</b>, Start Date <b>is today</b>. Then add <b>Calculate Statistics</b> set to <b>Sum</b>.</li>
+ <li>Add <b>Find Health Samples</b> again for <b>Active Energy</b>, today, followed by <b>Calculate Statistics</b>, Sum.</li>
+ <li>Add <b>Get Contents of URL</b>. Paste your link, tap <b>Show More</b>, set Method to <b>POST</b> and Request Body to <b>JSON</b>. Add two Number fields: <b>steps</b> = the first Statistics result, <b>active</b> = the second.</li>
+ <li>Tap <b>Done</b>. Run it once by hand to allow Health access; your Diary shows the numbers within a minute.</li></ol>
+ <p class="mute">Prefer an app? <b>Health Auto Export</b> (App Store, paid tier) can send to the same link automatically: choose a REST API automation, paste the link, JSON format, Steps and Active Energy, plus Workouts.</p></details>
+ <details style="margin-top:8px"><summary class="lk">Android: set up with HC Webhook (free)</summary><ol class="cues">
+ <li>Make sure your fitness app shares with <b>Health Connect</b>. In Samsung Health: Settings → Health Connect, and allow Steps, Active calories and Exercise. Google Fit and Fitbit have the same option.</li>
+ <li>Install <b>HC Webhook</b> from the Google Play Store (free and open source).</li>
+ <li>Open it and grant Health Connect access to <b>Steps</b>, <b>Active calories burned</b> and <b>Exercise</b>.</li>
+ <li>Add a webhook and paste your sync link as the URL.</li>
+ <li>Pick a sync interval, every hour is plenty, and tap <b>Sync now</b> once to test. Your Diary fills in within a minute.</li></ol>
+ <p class="mute">Phones with aggressive battery saving (some Samsung, Xiaomi and Huawei models) may need HC Webhook excluded from battery optimisation to keep syncing.</p></details></div>`;
+ return h}
+const fmtWhenShort=t=>{const d=new Date(t);const sameDay=iso(d)===today();return sameDay?d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})};
 function vMore(){
  const P=S.prof,g=goalOn(today());
  const wk=thisWeek();const sets={};Object.keys(MUS).forEach(k=>sets[k]=0);
@@ -564,6 +590,7 @@ function vMore(){
  const segm=(name,opts,val)=>`<div class="seg">${opts.map(([v,l])=>`<label><input type="radio" name="${name}" value="${v}" ${String(val)===String(v)?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
  const T=themeNow();
  return band(`<p class="lbl">Limit, body weight, strength and appearance</p><h1>More</h1>`)+`<div class="wrap">
+ ${healthCard()}
  <div class="card"><h2>Appearance</h2><p class="mute" style="margin-top:4px">Mode</p>
  <div class="tabs" style="margin-top:6px">${[['system','Match phone'],['light','Light'],['dark','Dark']].map(([k,l])=>`<button class="${(T.mode||'system')===k?'on':''}" data-act="thmode" data-v="${k}">${l}</button>`).join('')}</div>
  <p class="mute" style="margin-top:14px">Main colour</p><div class="sw">${COLS.map(([k,l,c])=>`<button class="${(T.col||'blue')===k?'on':''}" data-act="thcol" data-v="${k}" aria-label="${l}" aria-pressed="${(T.col||'blue')===k}"><i style="background:${c}"></i>${l}</button>`).join('')}</div></div>
@@ -665,7 +692,7 @@ function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()
   <p class="mute" style="margin-top:10px">Estimated with activity MET values from the Compendium of Physical Activities at your weight of ${esc(kgv)} kg, minus the resting burn already counted.</p>`}
  else if(SH.mode==='health'){const A=actOf(cur);
   h=top('Steps & Apple Health · '+fmtLong(cur))+`<form id="hf"><div class="g2"><label class="f">Steps<input name="st" inputmode="numeric" value="${esc(A.st||'')}" placeholder="e.g. 8500"></label><label class="f">Active energy kcal<input name="ae" inputmode="numeric" value="${esc(A.ae||'')}" placeholder="optional"></label></div>
-  <p class="mute" style="margin-top:6px">In the Health app: Summary, then Steps and Active Energy. Leave active energy blank if you don't have it and steps plus workouts will be estimated instead.</p>
+  <p class="mute" style="margin-top:6px">Tip: turn on Health sync (More tab) to fill these in automatically. To enter by hand, find Steps and Active Energy in your phone's health app. Leave active energy blank if you don't have it and steps plus workouts will be estimated instead.</p>
   <label class="f">Or paste from a Shortcut<textarea name="paste" rows="2" placeholder="Steps 8432, Active 512"></textarea></label>
   <button class="btn w b" type="submit">Save</button></form>
   <details class="card"><summary><b>Set up a one-tap Shortcut</b></summary><ol class="cues"><li>In the Shortcuts app, make a new shortcut.</li><li>Add <b>Find Health Samples</b>: Type Steps, Start Date is Today. Add <b>Calculate Statistics</b>: Sum.</li><li>Repeat for Active Energy.</li><li>Add <b>Text</b>: "Steps [first sum], Active [second sum]", then <b>Copy to Clipboard</b>.</li><li>Run it, then paste into the box above.</li></ol></details>`}
@@ -781,9 +808,11 @@ function shareFood(f){if(!f.bc||VIEW)return;API('/food',{method:'POST',body:{bc:
 let dirty=new Set(),writing=false,syncState='local',flushT=null;
 function setSync(s){syncState=s;const el=$('#sync');if(el)el.outerHTML=syncLine()}
 function markDirty(k){if(!ME||VIEW)return;dirty.add(k);clearTimeout(flushT);flushT=setTimeout(flush,900)}
-const docOf=k=>k==='core'?{u:S.u,s:JSON.parse(JSON.stringify(S))}:{u:LOG[k.slice(4)]?.u||0,days:LOG[k.slice(4)]?.days||{},act:LOG[k.slice(4)]?.act||{}};
+const docOf=k=>k==='core'?{u:S.u,s:JSON.parse(JSON.stringify(S))}:{u:LOG[k.slice(4)]?.u||0,hu:LOG[k.slice(4)]?.hu||0,days:LOG[k.slice(4)]?.days||{},act:LOG[k.slice(4)]?.act||{}};
 function takeDoc(k,v){if(!v)return false;if(k==='core'){if((v.u||0)>(S.u||0)&&v.s){const keepDraft=S.draft;S=v.s;norm();if(!S.draft)S.draft=keepDraft;return true}}
- else if(k.startsWith('log-')){const ym=k.slice(4);if((v.u||0)>(LOG[ym]?.u||0)){LOG[ym]={u:v.u,days:v.days||{},act:v.act||{}};return true}}return false}
+ else if(k.startsWith('log-')){const ym=k.slice(4);if((v.u||0)>(LOG[ym]?.u||0)){LOG[ym]={u:v.u,hu:v.hu||0,days:v.days||{},act:v.act||{}};return true}
+  if((v.hu||0)>(LOG[ym]?.hu||0)){const L=LOG[ym]=LOG[ym]||{u:0,days:{}};L.act=L.act||{};for(const[d,c]of Object.entries(v.act||{})){if(!c||!c.hu)continue;const mine=L.act[d]||{};if((mine.hu||0)>=c.hu)continue;
+   L.act[d]={...mine,st:c.st,ae:c.ae,hs:c.hs,ha:c.ha,hu:c.hu,src:c.src,w:(mine.w||[]).filter(w=>!w.h).concat((c.w||[]).filter(w=>w.h))}}L.hu=v.hu;return true}}return false}
 async function flush(){if(!ME||VIEW||writing||!dirty.size)return;writing=true;setSync('saving');let failed=false,changed=false;
  for(const k of[...dirty]){dirty.delete(k);
   try{await API('/data/'+k,{method:'PUT',body:docOf(k),quiet:true})}
@@ -800,6 +829,7 @@ async function initSync(){setSync('saving');
   if(changed){persist();if(!SH)render()}setSync('sync');if(dirty.size)flush()}
  catch(e){setSync('local')}}
 window.addEventListener('online',()=>{if(ME&&dirty.size)flush()});
+let lastPull=Date.now();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ME&&!VIEW&&Date.now()-lastPull>60000){lastPull=Date.now();initSync()}});
 
 /* ---------- Login ---------- */
 function showLogin(msg){applyTheme();closeSheet();$('#nav').innerHTML='';$('#timer').classList.remove('on');
@@ -878,6 +908,9 @@ function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.creat
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,i=+b.dataset.i,j=+b.dataset.j;
  if(VIEW&&!VIEW_OK.has(a)){ev.preventDefault();toast('Read only while viewing '+VIEW);return}
  if(a==='exitview'){exitView();return}
+ if(a==='hcnew'){if(HC&&HC.has&&!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again: the old link stops working';return}API('/health-code',{method:'POST'}).then(r=>{HC={has:true,last:0,url:r.url};render();toast('Sync link ready. Copy it now')}).catch(e=>toast(e.message));return}
+ if(a==='hcoff'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to turn off';return}API('/health-code',{method:'DELETE'}).then(()=>{HC={has:false};render();toast('Health sync turned off')}).catch(e=>toast(e.message));return}
+ if(a==='hccopy'){const v=$('#hcurl').value;try{navigator.clipboard.writeText(v).then(()=>toast('Link copied'),()=>{$('#hcurl').select();toast('Select and copy the link')})}catch(e){$('#hcurl').select()}return}
  if(a==='logout'){API('/logout',{method:'POST'}).finally(()=>{ME=null;S=null;LOG={};showLogin('')});return}
  if(a==='viewas'){viewAs(b.dataset.u);return}
  if(a.startsWith('adm')){admAction(a,b);return}

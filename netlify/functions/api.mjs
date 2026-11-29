@@ -266,12 +266,102 @@ async function askClaude(u, b) {
   } catch { return fail(502, "The AI service didn't answer. Try again in a moment."); }
 }
 
+/* ---------- Health sync (iPhone Shortcut, Health Auto Export, Android HC Webhook) ---------- */
+const codeHash = (c) => crypto.createHash("sha256").update("replab-health:" + c).digest("hex");
+const TZ = "Europe/London";
+const localDate = (t, tz) => { const d = new Date(t); if (isNaN(d)) return null; try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz || TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d); } catch { return iso(d); } };
+const ACT_MAP = [["run", "run"], ["jog", "run"], ["walk", "walk"], ["hik", "hike"], ["bik", "cycle"], ["cycl", "cycle"], ["swim", "swim"], ["row", "row"], ["strength", "weights"], ["weight", "weights"], ["functional", "weights"], ["interval", "hiit"], ["hiit", "hiit"], ["soccer", "football"], ["football", "football"], ["badminton", "badminton"], ["padel", "padel"], ["tennis", "tennis"], ["squash", "sport"], ["basketball", "basket"], ["box", "box"], ["martial", "box"], ["kickbox", "box"], ["climb", "climb"], ["yoga", "yoga"], ["pilates", "yoga"], ["danc", "dance"], ["elliptical", "cycle"], ["stair", "hike"]];
+const actType = (s) => { s = String(s || "").toLowerCase().replace(/_/g, " "); for (const [k, v] of ACT_MAP) if (s.includes(k)) return v; return "other"; };
+const prettyType = (s) => String(s || "Workout").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40);
+// Turn any supported payload into per-day health data: { date: { st?, ae?, hs?, ha?, w? } }
+function parseHealth(b, tz) {
+  const days = {};
+  const day = (d) => (days[d] = days[d] || {});
+  const today = localDate(Date.now(), tz);
+  // 1) Simple daily totals (iPhone Shortcut): { date?, steps, active, workouts?: [{ type, minutes, kcal }] }
+  if (b.steps != null && !Array.isArray(b.steps) || b.active != null || b.activeEnergy != null) {
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? b.date : today, D = day(d);
+    if (b.steps != null && !Array.isArray(b.steps)) D.st = Math.round(num(b.steps));
+    const ae = b.active ?? b.activeEnergy; if (ae != null) D.ae = Math.round(num(ae));
+    if (Array.isArray(b.workouts)) D.w = b.workouts.slice(0, 20).map((w, i) => ({ id: `h-${d}-${i}`, t: actType(w.type), label: prettyType(w.type), min: Math.round(num(w.minutes || w.duration)), k: Math.round(num(w.kcal || w.calories)) })).filter((w) => w.min > 0);
+  }
+  // 2) Android HC Webhook: { steps:[{count,start_time}], active_calories:[{calories,start_time}], exercise:[{type,start_time,duration_seconds}] }
+  if (Array.isArray(b.steps) || Array.isArray(b.active_calories) || Array.isArray(b.exercise)) {
+    for (const r of b.steps || []) { const d = localDate(r.start_time, tz); if (!d) continue; const D = day(d); (D.hs = D.hs || {})[`${r.start_time}|${r.end_time}`] = Math.round(num(r.count)); }
+    for (const r of b.active_calories || []) { const d = localDate(r.start_time, tz); if (!d) continue; const D = day(d); (D.ha = D.ha || {})[`${r.start_time}|${r.end_time}`] = num(r.calories); }
+    for (const r of b.exercise || []) { const d = localDate(r.start_time, tz); if (!d) continue; const D = day(d); (D.w = D.w || []).push({ id: "h-" + r.start_time, t: actType(r.type), label: prettyType(r.type), min: Math.round(num(r.duration_seconds) / 60) || Math.round((new Date(r.end_time) - new Date(r.start_time)) / 6e4) }); }
+  }
+  // 3) Health Auto Export (iPhone app): { data: { metrics:[{ name, units, data:[{ date, qty }] }], workouts:[...] } }
+  const hae = b.data && (b.data.metrics || b.data.workouts) ? b.data : null;
+  if (hae) {
+    for (const m of hae.metrics || []) {
+      const isSteps = m.name === "step_count", isAE = m.name === "active_energy";
+      if (!isSteps && !isAE) continue;
+      const f = isAE && /kj/i.test(m.units || "") ? 1 / 4.184 : 1;
+      for (const r of m.data || []) { const d = localDate(String(r.date || "").replace(" ", "T").replace(" ", ""), tz) || localDate(r.date, tz); if (!d) continue; const D = day(d); (D[isSteps ? "hs" : "ha"] = D[isSteps ? "hs" : "ha"] || {})[String(r.date)] = num(r.qty) * f; }
+    }
+    for (const w of hae.workouts || []) {
+      const st = String(w.start || "").replace(" ", "T").replace(" ", ""); const d = localDate(st, tz) || localDate(w.start, tz); if (!d) continue;
+      const dur = num(w.duration) > 1000 ? num(w.duration) / 60 : num(w.duration);
+      (day(d).w = day(d).w || []).push({ id: "h-" + w.start, t: actType(w.name), label: prettyType(w.name), min: Math.round(dur) });
+    }
+  }
+  return days;
+}
+async function saveHealth(username, days) {
+  const st = data(); let n = 0;
+  for (const [d, h] of Object.entries(days)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const key = `${username}/log-${d.slice(0, 7)}`;
+    const doc = (await st.get(key, { type: "json" })) || { u: 0, days: {} };
+    doc.act = doc.act || {};
+    const cur = { ...(doc.act[d] || {}) };
+    if (h.hs) { cur.hs = { ...(cur.hs || {}), ...h.hs }; cur.st = Math.round(Object.values(cur.hs).reduce((a, x) => a + num(x), 0)); }
+    if (h.ha) { cur.ha = { ...(cur.ha || {}), ...h.ha }; cur.ae = Math.round(Object.values(cur.ha).reduce((a, x) => a + num(x), 0)); }
+    if (h.st != null) cur.st = h.st;
+    if (h.ae != null) cur.ae = h.ae;
+    if (h.w) { const keep = (cur.w || []).filter((w) => !String(w.id).startsWith("h-") || !h.w.some((x) => x.id === w.id)); cur.w = keep.concat(h.w.map((w) => ({ ...w, i: 6, h: 1 }))); }
+    cur.hu = Date.now(); cur.src = "health";
+    doc.act[d] = cur; doc.hu = cur.hu;
+    await st.setJSON(key, doc); n++;
+  }
+  return n;
+}
+function mergeHealthInto(b, cur) {
+  // keep health-synced data a device hasn't seen yet when it saves its copy of the month
+  if (!cur || !cur.act) return b;
+  b.act = b.act || {};
+  for (const [d, c] of Object.entries(cur.act)) {
+    if (!c || !c.hu) continue;
+    const mine = b.act[d] || {};
+    if ((mine.hu || 0) >= c.hu) continue;
+    b.act[d] = { ...mine, st: c.st, ae: c.ae, hs: c.hs, ha: c.ha, hu: c.hu, src: c.src, w: (mine.w || []).filter((w) => !w.h).concat((c.w || []).filter((w) => w.h)) };
+  }
+  b.hu = Math.max(b.hu || 0, cur.hu || 0);
+  return b;
+}
+
 /* ---------- router ---------- */
 export default async (req) => {
   try {
     const url = new URL(req.url);
     const parts = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
     const m = req.method;
+    if (parts[0] === "health" && m === "POST" && parts.length === 1) {
+      const auth = req.headers.get("authorization") || "";
+      const code = (auth.match(/^Bearer\s+(\S+)/i) || [])[1] || req.headers.get("x-sync-code") || url.searchParams.get("code") || "";
+      const name = /^[A-Za-z0-9_-]{16,64}$/.test(code) ? await users().get("hc:" + codeHash(code), { type: "json" }) : null;
+      const who = name ? await getUser(name.u) : null;
+      if (!who || who.disabled || who.hsc !== codeHash(code)) return fail(401, "Unknown sync code");
+      const day = iso(new Date());
+      if (who.hDay !== day) { who.hDay = day; who.hCount = 0; }
+      if (++who.hCount > 300) return fail(429, "Too many syncs today");
+      let b; try { b = await readBody(req, 3_000_000); } catch (e) { return fail(e.status || 400, e.message); }
+      const days = parseHealth(b || {}, String(b && b.timezone || url.searchParams.get("tz") || TZ));
+      const n = await saveHealth(who.username, days);
+      who.hLast = Date.now(); await putUser(who);
+      return json({ ok: true, days: n });
+    }
     if (m !== "GET" && req.headers.get("x-requested-with") !== "replab") return fail(403, "Missing request header");
 
     if (parts[0] === "login" && m === "POST") {
@@ -321,6 +411,16 @@ export default async (req) => {
       return json({ ok: true }, 200, { "set-cookie": sessionCookie(req, issue(u)) });
     }
 
+    if (parts[0] === "health-code") {
+      if (m === "GET") return json({ has: !!u.hsc, last: u.hLast || 0 });
+      if (m === "POST" || m === "DELETE") {
+        if (u.hsc) await users().delete("hc:" + u.hsc);
+        if (m === "DELETE") { u.hsc = null; await putUser(u); return json({ ok: true }); }
+        const code = crypto.randomBytes(18).toString("base64url");
+        u.hsc = codeHash(code); await users().setJSON("hc:" + u.hsc, { u: u.username }); await putUser(u);
+        return json({ code, url: `${url.origin}/api/health?code=${code}` });
+      }
+    }
     if (parts[0] === "data") {
       if (m === "GET" && parts.length === 1) return json({ docs: await userDocs(u.username), epoch: await getEpoch() });
       if (m === "PUT" && parts.length === 2 && DOCKEY.test(parts[1])) {
@@ -330,7 +430,7 @@ export default async (req) => {
         const key = `${u.username}/${parts[1]}`;
         const cur = await data().get(key, { type: "json" });
         if (cur && (cur.u || 0) > b.u) return json({ conflict: true, doc: cur }, 409);
-        await data().setJSON(key, b);
+        await data().setJSON(key, parts[1].startsWith("log-") ? mergeHealthInto(b, cur) : b);
         return json({ ok: true });
       }
     }
@@ -392,7 +492,7 @@ export default async (req) => {
         return json({ config: cfg });
       }
       if (parts[1] === "users" && parts.length === 2 && m === "GET") {
-        const { blobs } = await users().list({ prefix: "u:" });
+        const { blobs } = await users().list({ prefix: "u:" }); // "hc:" keys are sync-code lookups, not users
         const list = (await Promise.all(blobs.map((b) => users().get(b.key, { type: "json" })))).filter(Boolean);
         return json({ users: await Promise.all(list.map(userStats)) });
       }
