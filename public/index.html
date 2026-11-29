@@ -564,14 +564,34 @@ function sortedFoods(q){const s=(q||'').toLowerCase();return S.foods.filter(f=>!
 function vFoods(){
  const list=sortedFoods(foodQ);
  return band(`<p class="lbl">${S.foods.length} saved</p><h1>My foods</h1><p class="lbl" style="margin-top:6px">Save a food once, then add it to any day in one tap.</p>`)+`<div class="wrap">
- <div class="card"><div class="row"><input id="foodq" type="search" placeholder="Search my foods" aria-label="Search my foods" value="${esc(foodQ)}" style="flex:1"><button class="btn b s" data-act="newfood">New food</button></div>
+ <div class="card"><div class="row"><input id="foodq" type="search" placeholder="Search my foods" aria-label="Search my foods" value="${esc(foodQ)}" style="flex:1"><button class="btn b s" data-act="newfood">New food</button><button class="btn g s" data-act="newrec">New recipe</button></div>
  <div id="foodlist">${foodRows(list,'manage')}</div></div></div>`}
 function foodRows(list,mode){
  if(!S.foods.length)return'<p class="empty">No saved foods yet. Add one manually, scan a barcode, or photograph a nutrition label.</p>';
  if(!list.length)return'<p class="empty">Nothing matches.</p>';
- return list.map(f=>`<div class="food ${mode==='manage'?'':'a'}"><div class="nm"><b style="font-weight:600">${esc(f.n)}</b><br><span class="mute">${esc(f.u)}${f.sg&&!/\d\s*(g|ml)\b/i.test(f.u)?' ('+esc(f.sg)+' '+esc(f.su||'g')+')':''} · ${k0(f.k)} kcal${f.bc?' · barcode':''}</span></div>
- ${mode==='manage'?`<span class="mute num">${f.uses||0}×</span><button class="btn g s" data-act="editfood" data-id="${esc(f.id)}">Edit</button>`
+ return list.map(f=>`<div class="food ${mode==='manage'?'':'a'}"><div class="nm"><b style="font-weight:600">${esc(f.n)}</b><br><span class="mute">${esc(f.u)}${f.sg&&!/\d\s*(g|ml)\b/i.test(f.u)?' ('+esc(f.sg)+' '+esc(f.su||'g')+')':''} · ${k0(f.k)} kcal${f.bc?' · barcode':''}${f.rec?' · recipe, '+f.rec.y+' servings':''}</span></div>
+ ${mode==='manage'?`<span class="mute num">${f.uses||0}×</span><button class="btn g s" data-act="${f.rec?'editrec':'editfood'}" data-id="${esc(f.id)}">Edit</button>`
  :`<button class="btn s" data-act="pick" data-id="${esc(f.id)}">Add</button>`}</div>`).join('')}
+
+/* ---------- Recipes ---------- */
+function recTot(r){const t={k:0,p:0,c:0,f:0};for(const x of r.ing){const q=num(x.q)||0;t.k+=num(x.k0)*q;t.p+=num(x.p0)*q;t.c+=num(x.c0)*q;t.f+=num(x.f0)*q}return t}
+function recLine(x,i){return`<div class="food"><div class="nm"><b style="font-weight:600">${esc(x.n)}</b><br><span class="mute">${esc(x.u)} · ${k0(x.k0)} kcal each</span></div><input class="num" data-rq="${i}" inputmode="decimal" value="${x.q}" aria-label="How many of ${esc(x.u)}" style="width:64px;text-align:center"><button class="btn g s" data-act="recdel" data-i="${i}" aria-label="Remove ${esc(x.n)}">✕</button></div>`}
+function recSums(){const r=SH.r,t=recTot(r),y=Math.max(1,num(r.y)||1);return`<b>${k0(t.k)} kcal</b> total · <b>${k0(t.k/y)} kcal</b> per serving<br><span class="mute">Per serving: P ${(t.p/y).toFixed(1)} · C ${(t.c/y).toFixed(1)} · F ${(t.f/y).toFixed(1)}</span>`}
+function recipeSheet(){const r=SH.r,sub=SH.sub||'';let add='';
+ if(sub==='pick'){const L=sortedFoods(SH.q).filter(f=>f.id!==SH.id).slice(0,40);add=`<div class="card"><input id="recq" type="search" placeholder="Search my foods" aria-label="Search my foods" value="${esc(SH.q||'')}"><div id="reclist">${recPick(L)}</div></div>`}
+ else if(sub==='manual')add=`<form id="recmf" class="card"><label class="f">Ingredient<input name="n" required maxlength="80" placeholder="e.g. Olive oil"></label><label class="f">Amount<input name="u" maxlength="40" placeholder="e.g. 1 tbsp"></label><div class="g2"><label class="f">Calories<input name="k" inputmode="decimal" required></label><label class="f">Protein g<input name="p" inputmode="decimal"></label><label class="f">Carbs g<input name="c" inputmode="decimal"></label><label class="f">Fat g<input name="f" inputmode="decimal"></label></div><button class="btn w" type="submit">Add ingredient</button></form>`;
+ else if(sub==='ai')add=`<div class="card"><label class="f">Describe the ingredients<textarea id="recai" rows="3" placeholder="e.g. 500g beef mince 5% fat, 1 onion, 400g chopped tomatoes, 250g dry spaghetti">${esc(SH.aiq||'')}</textarea></label><button class="btn w" data-act="recaigo" ${SH.busy?'disabled':''}>${SH.busy?'Working it out…':'Add with AI'}</button><p class="mute" style="margin-top:6px">Estimates. Check and adjust them.</p></div>`;
+ return`<label class="f">Recipe name<input id="rn" maxlength="80" value="${esc(r.n)}" placeholder="e.g. Spaghetti bolognese"></label>
+ <label class="f">Number of servings it makes<input id="ry" inputmode="numeric" value="${esc(r.y)}"></label>
+ <p class="lbl" style="margin-top:12px">Ingredients</p><div id="recing">${r.ing.length?r.ing.map(recLine).join(''):'<p class="empty">No ingredients yet.</p>'}</div>
+ <p class="mute" style="margin:6px 0 0">The number box is how many of each amount goes in.</p>
+ <div class="row" style="margin-top:10px">${[['pick','From My foods'],['manual','Type one in'],['ai','Describe with AI']].map(([k,l])=>`<button class="btn ${sub===k?'b':'g'} s" data-act="recsub" data-v="${k}">${l}</button>`).join('')}</div>${add}
+ <div class="card" id="recsum" aria-live="polite">${recSums()}</div>
+ <button class="btn w" data-act="recsave">Save recipe</button>
+ ${SH.id?`<div class="row" style="margin-top:10px"><button class="btn g s" data-act="recdup">Duplicate</button><button class="btn g s" data-act="delfood">Delete recipe</button></div>`:''}`}
+function recPick(L){return L.length?L.map(f=>`<button class="ent" data-act="recpick" data-id="${esc(f.id)}"><span><b style="font-weight:600">${esc(f.n)}</b><br><span class="mute">${esc(f.u)} · ${k0(f.k)} kcal</span></span><b>+</b></button>`).join(''):'<p class="empty">No saved foods match.</p>'}
+function recRefresh(){const e=$('#recsum');if(e)e.innerHTML=recSums()}
+function openRecipe(f,dup){const r=f&&f.rec?{n:(dup?f.n+' (copy)':f.n),y:f.rec.y,ing:f.rec.ing.map(x=>({...x}))}:{n:'',y:4,ing:[]};openSheet({mode:'recipe',id:f&&!dup?f.id:null,r,sub:'',q:''})}
 function portionLabel(e){const s=num(e.s),sg=num(e.sg),pk=num(e.pk),unit=e.su||'g';
  if(sg){const g=+(s*sg).toFixed(1);if(Math.abs(s-1)<1e-6)return`1 serving · ${g} ${unit}`;
   if(pk){const pf=PF.find(([f])=>Math.abs(f*pk-g)<.05);if(pf)return`${pf[1]} · ${g} ${unit}`}return`${g} ${unit}`}
@@ -1029,6 +1049,7 @@ function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()
   <label class="f">Or paste from a Shortcut<textarea name="paste" rows="2" placeholder="Steps 8432, Active 512"></textarea></label>
   <button class="btn w b" type="submit">Save</button></form>
   <details class="card"><summary><b>Set up a one-tap Shortcut</b></summary><ol class="cues"><li>In the Shortcuts app, make a new shortcut.</li><li>Add <b>Find Health Samples</b>: Type Steps, Start Date is Today. Add <b>Calculate Statistics</b>: Sum.</li><li>Repeat for Active Energy.</li><li>Add <b>Text</b>: "Steps [first sum], Active [second sum]", then <b>Copy to Clipboard</b>.</li><li>Run it, then paste into the box above.</li></ol></details>`}
+ else if(SH.mode==='recipe')h=top(SH.id?'Edit recipe':'New recipe')+recipeSheet();
  else if(SH.mode==='food'){const f=S.foods.find(x=>x.id===SH.id);
   h=top(f?'Edit food':'New food')+foodForm(f||SH.pre,'food')+(f?`<button class="btn g s" style="margin-top:10px" data-act="delfood">Delete food</button><p class="mute" style="margin-top:6px">Deleting won't change days you've already logged.</p>`:'')}
  else if(SH.mode==='goal'){const P=S.prof,gt=SH.gt||'manual';
@@ -1279,6 +1300,20 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  else if(a==='delent'){const d=cur,old=dayList(d);const e=old.find(x=>x.id===SH.entryId);setDay(d,old.filter(x=>x.id!==SH.entryId));closeSheet();render();toast('Removed '+(e?e.n:''),()=>setDay(d,old))}
  else if(a==='keepent'){const e=dayList(cur).find(x=>x.id===SH.entryId);if(!e)return;const f={id:rid(),n:e.n,u:e.u,k:e.k,p:e.p,c:e.c,f:e.fa,sg:e.sg||0,su:e.su||'g',pk:e.pk||0,bc:'',uses:1,last:Date.now()};S.foods.push(f);e.f=f.id;setDay(cur,dayList(cur));saveCore();closeSheet();render();toast('Saved to My foods')}
  else if(a==='newfood')openSheet({mode:'food',id:null,pre:null});
+ else if(a==='newrec')openRecipe(null);
+ else if(a==='editrec')openRecipe(S.foods.find(x=>x.id===b.dataset.id));
+ else if(a==='recdup'){const f=S.foods.find(x=>x.id===SH.id);if(f)openRecipe(f,true)}
+ else if(a==='recsub'){SH.sub=SH.sub===b.dataset.v?'':b.dataset.v;renderSheet()}
+ else if(a==='recdel'){SH.r.ing.splice(i,1);renderSheet()}
+ else if(a==='recpick'){const f=S.foods.find(x=>x.id===b.dataset.id);if(!f)return;SH.r.ing.push({n:f.n,u:f.u,q:1,k0:num(f.k),p0:num(f.p),c0:num(f.c),f0:num(f.f)});SH.sub='';renderSheet();toast('Added '+f.n)}
+ else if(a==='recaigo'){const t=(($('#recai')||{}).value||'').trim();SH.aiq=t;if(!t){toast('Describe the ingredients first');return}SH.busy=1;renderSheet();
+  API('/ai',{method:'POST',body:{kind:'meal',text:t}}).then(r=>{const o=parseJSON(r.text);const it=((o&&o.items)||[]).filter(x=>num(x.kcal)>0);if(!SH||SH.mode!=='recipe')return;
+   if(!it.length)throw new Error('Couldn’t work those out. Try listing them with amounts.');
+   it.forEach(x=>SH.r.ing.push({n:String(x.name||'Item').slice(0,80),u:String(x.portion||(num(x.grams)?Math.round(num(x.grams))+' g':'1 portion')).slice(0,40),q:1,k0:Math.round(num(x.kcal)),p0:+num(x.protein).toFixed(1),c0:+num(x.carbs).toFixed(1),f0:+num(x.fat).toFixed(1)}));
+   SH.busy=0;SH.sub='';SH.aiq='';renderSheet();toast('Added '+it.length+' ingredient'+(it.length===1?'':'s'))}).catch(e=>{if(SH){SH.busy=0;renderSheet()}toast(e.message||'The AI service didn’t answer. Try again.')})}
+ else if(a==='recsave'){const r=SH.r;const n=(r.n||'').trim();const y=Math.round(num(r.y));if(!n){toast('Give the recipe a name');return}if(!(y>=1&&y<=100)){toast('Servings must be between 1 and 100');return}if(!r.ing.length){toast('Add at least one ingredient');return}
+  const t=recTot(r);const v={n:n.slice(0,80),u:'1 serving',k:Math.round(t.k/y),p:+(t.p/y).toFixed(1),c:+(t.c/y).toFixed(1),f:+(t.f/y).toFixed(1),sg:0,su:'g',pk:0,bc:'',rec:{y,ing:r.ing.map(x=>({n:x.n,u:x.u,q:num(x.q)||0,k0:x.k0,p0:x.p0,c0:x.c0,f0:x.f0}))}};
+  const ex=SH.id&&S.foods.find(x=>x.id===SH.id);if(ex)Object.assign(ex,v);else S.foods.push({id:rid(),...v,uses:0,last:Date.now()});saveCore();closeSheet();render();toast('Recipe saved: '+v.k+' kcal per serving')}
  else if(a==='editfood')openSheet({mode:'food',id:b.dataset.id});
  else if(a==='delfood'){const old=S.foods.slice();S.foods=S.foods.filter(f=>f.id!==SH.id);saveCore();closeSheet();render();toast('Food deleted',()=>{S.foods=old;saveCore()})}
  else if(a==='goalsheet')openSheet({mode:'goal',gt:b.dataset.t||'manual'});
@@ -1364,6 +1399,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
 });
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&SH)closeSheet()});
 document.addEventListener('input',ev=>{const t=ev.target;
+ if(SH&&SH.mode==='recipe'){if(t.id==='rn'){SH.r.n=t.value;return}if(t.id==='ry'){SH.r.y=t.value;recRefresh();return}if(t.dataset.rq!=null){SH.r.ing[+t.dataset.rq].q=t.value;recRefresh();return}if(t.id==='recq'){SH.q=t.value;$('#reclist').innerHTML=recPick(sortedFoods(t.value).filter(f=>f.id!==SH.id).slice(0,40));return}}
  if(t.id==='exq'&&SH){SH.q=t.value;const q=t.value.toLowerCase();const L=EX.filter(e=>!q||e.n.toLowerCase().includes(q)||MUS[e.m].toLowerCase().includes(q)).slice(0,60);$('#exlist').innerHTML=L.map(e=>`<button class="ent" data-act="pickexgo" data-id="${e.id}"><span><b style="font-weight:600">${esc(e.n)}</b><br><span class="mute">${MUS[e.m]} · ${e.eq.map(q=>EQN[q]).join(', ')}</span></span><b>+</b></button>`).join('');return}
  if(t.dataset.k&&S.draft){S.draft.ex[+t.dataset.i][+t.dataset.j][t.dataset.k]=t.value;saveCore()}
  else if(t.id==='sq'){SH.q=t.value;$('#slist').innerHTML=foodRows(sortedFoods(SH.q),'add')}
@@ -1421,6 +1457,7 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   const w={id:SH.id||rid(),t:o.t,min,i,k:wkKcal(o.t,min,i,weightOn(cur))};const A={...actOf(cur)};A.w=(A.w||[]).filter(x=>x.id!==w.id).concat([w]);setAct(cur,A);closeSheet();render();toast(`${(actBy[w.t]||actBy.other)[1]} · ${k0(w.k)} kcal`)}
  else if(f.id==='hf'){let st=num(o.st),ae=num(o.ae);const ps=String(o.paste||'');if(ps){const m1=ps.match(/steps?[^\d]*([\d,]+)/i),m2=ps.match(/active[^\d]*([\d,.]+)/i);if(m1)st=num(m1[1].replace(/,/g,''));if(m2)ae=num(m2[1].replace(/,/g,''))}
   const A={...actOf(cur),st:Math.round(st)||0,ae:Math.round(ae)||0};setAct(cur,A);closeSheet();render();toast('Activity saved')}
+ else if(f.id==='recmf'){if(!(o.n||'').trim()||!(num(o.k)>=0)){toast('Enter a name and calories');return}SH.r.ing.push({n:o.n.trim().slice(0,80),u:(o.u||'1 portion').trim().slice(0,40)||'1 portion',q:1,k0:Math.round(num(o.k)),p0:+num(o.p).toFixed(1),c0:+num(o.c).toFixed(1),f0:+num(o.f).toFixed(1)});SH.sub='';renderSheet();return}
  else if(f.id==='itemf'){const it=S.plan[SH.d].items[SH.i];const n=(v,a,b2)=>Math.min(b2,Math.max(a,Math.round(num(v))));it.sets=n(o.sets,1,10);it.rest=n(o.rest,15,600);it.lo=n(o.lo,1,50);it.hi=Math.max(it.lo,n(o.hi,1,60));if(S.draft&&S.draft.day===SH.d)S.draft=newDraft(SH.d);saveCore();closeSheet();render();toast('Saved');return}
  else if(f.id==='measf'){const m={d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||'')&&o.d<=today()?o.d:today()};let any=false;for(const[k]of MEAS){const v=num(o[k]);if(v>0&&v<400){m[k]=+v.toFixed(1);any=true}}if(!any){toast('Enter at least one measurement');return}
   S.meas=(S.meas||[]).filter(x=>x.d!==m.d).concat([m]);if(m.bf)S.prof.bf=m.bf;saveCore();toast('Measurements saved');render();return}
