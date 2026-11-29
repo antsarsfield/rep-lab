@@ -176,40 +176,54 @@ Reply with only JSON: {"items":[{"name": short name, "portion": portion descript
 Use typical UK portion sizes when amounts aren't given. Numbers only, no ranges.`;
 let anthropic = null, gemini = null;
 const list = (...a) => [...new Set(a.filter(Boolean))];
-async function viaGemini(prompt, image, maxTokens) {
+// Pull the JSON object out of a model reply and check it has what we need.
+function cleanJSON(text, kind) {
+  const m = String(text || "").match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  let o; try { o = JSON.parse(m[0]); } catch { return null; }
+  if (kind === "meal") return Array.isArray(o.items) && o.items.length && o.items.every((x) => x && x.name && Number.isFinite(+x.kcal)) ? JSON.stringify(o) : null;
+  if (kind === "label") return o.error || Number.isFinite(+o.kcal) ? JSON.stringify(o) : null;
+  return JSON.stringify(o);
+}
+async function viaGemini(prompt, image, maxTokens, kind) {
   gemini = gemini || new GoogleGenAI({}); // reads GEMINI_API_KEY (your own key) or Netlify AI Gateway's injected one
   const parts = [{ text: prompt }];
   if (image) parts.push({ inlineData: { mimeType: "image/jpeg", data: image } });
   let last;
-  for (const model of list(process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-2.5-flash")) {
+  for (const model of list(process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-flash-latest")) {
     try {
-      const r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { responseMimeType: "application/json", maxOutputTokens: maxTokens, temperature: 0.2 } });
+      // generous output limit: newer Gemini models "think" first and that counts towards it
+      const r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { responseMimeType: "application/json", maxOutputTokens: Math.max(4096, maxTokens), temperature: 0.2 } });
       const t = typeof r.text === "function" ? r.text() : r.text;
-      if (t) return t;
-    } catch (e) { last = e; const st = e && (e.status || e.code); if (!(st === 404 || st === 400)) break; }
+      const ok = cleanJSON(t, kind);
+      if (ok) return ok;
+      last = new Error(`Gemini ${model} gave an incomplete answer (${String(t || "").length} chars)`); console.error(last.message);
+    } catch (e) { last = e; const st = e && (e.status || e.code); console.error("Gemini", model, st, e && e.message && e.message.slice(0, 160)); if (st === 401 || st === 403 || st === 429) break; }
   }
   throw last || new Error("Gemini returned nothing");
 }
-async function viaClaude(prompt, image, maxTokens) {
+async function viaClaude(prompt, image, maxTokens, kind) {
   anthropic = anthropic || new Anthropic(); // Netlify AI Gateway injects ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL
   const content = image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt }] : prompt;
   let last;
   for (const model of list(process.env.CLAUDE_MODEL, "claude-haiku-5-5", "claude-sonnet-5-5")) {
     try {
-      const msg = await anthropic.messages.create({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] });
-      return (msg.content || []).map((c) => c.text || "").join("");
+      const msg = await anthropic.messages.create({ model, max_tokens: Math.max(1500, maxTokens), messages: [{ role: "user", content }] });
+      const ok = cleanJSON((msg.content || []).map((c) => c.text || "").join(""), kind);
+      if (ok) return ok;
+      last = new Error(`Claude ${model} gave an incomplete answer`);
     } catch (e) { last = e; if (!(e && (e.status === 404 || e.status === 400))) break; }
   }
   throw last;
 }
-async function callAI(prompt, image, maxTokens) {
+async function callAI(prompt, image, maxTokens, kind) {
   const order = (process.env.AI_PROVIDER || "gemini") === "claude" ? ["claude", "gemini"] : ["gemini", "claude"];
   let last;
   for (const p of order) {
     if (p === "gemini" && !hasGemini()) continue;
     if (p === "claude" && !hasClaude()) continue;
-    try { return { text: await (p === "gemini" ? viaGemini : viaClaude)(prompt, image, maxTokens), provider: p }; }
-    catch (e) { last = e; console.error("AI error", p, e && (e.status || e.code), e && e.message); if (process.env.AI_FALLBACK === "off") break; }
+    try { return { text: await (p === "gemini" ? viaGemini : viaClaude)(prompt, image, maxTokens, kind), provider: p }; }
+    catch (e) { last = e; console.error("AI error", p, e && (e.status || e.code), e && e.message && e.message.slice(0, 200)); if (process.env.AI_FALLBACK === "off") break; }
   }
   throw last || new Error("No AI provider configured");
 }
@@ -236,7 +250,7 @@ async function askClaude(u, b) {
     prompt = MEAL_PROMPT(q); max = 1000;
     cacheKey = "meal:" + hashKey(normText(q));
     const hit = await aiCache().get(cacheKey, { type: "json" });
-    if (hit && hit.text) { await bumpUsage("cached"); return json({ text: hit.text, cached: true }); }
+    if (hit && hit.text && cleanJSON(hit.text, "meal")) { await bumpUsage("cached"); return json({ text: hit.text, cached: true }); }
   } else return fail(400, "Unknown request");
   if (!cfg.userDaily) return fail(403, "AI estimates are switched off by the admin.");
   const day = iso(new Date());
@@ -246,8 +260,8 @@ async function askClaude(u, b) {
   if (cfg.siteDaily && usage.ai >= cfg.siteDaily) return fail(429, "The app has hit today's AI limit. Try again tomorrow, or type it in.");
   u.aiCount++; await putUser(u); await bumpUsage("ai");
   try {
-    const r = await callAI(prompt, image, max);
-    if (cacheKey && /"items"\s*:\s*\[\s*\{/.test(r.text)) await aiCache().setJSON(cacheKey, { text: r.text, at: Date.now(), by: r.provider });
+    const r = await callAI(prompt, image, max, b.kind === "label" ? "label" : "meal");
+    if (cacheKey) await aiCache().setJSON(cacheKey, { text: r.text, at: Date.now(), by: r.provider });
     return json({ text: r.text });
   } catch { return fail(502, "The AI service didn't answer. Try again in a moment."); }
 }
