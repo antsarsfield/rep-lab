@@ -128,7 +128,7 @@ function parseOFF(code, P) {
   const r1 = (x) => Math.round(x * 10) / 10;
   return {
     n: (brand && !name.toLowerCase().includes(brand.toLowerCase()) ? brand + " " : "") + name,
-    u: sq > 0 ? String(P.serving_size || `${sg} ${su}`).slice(0, 40) : `100 ${su}`, sg, su,
+    u: sq > 0 ? String(P.serving_size || `${sg} ${su}`).slice(0, 40) : `100 ${su}`, sg, su, pk: num(P.product_quantity) > 0 && num(P.product_quantity) < 20000 ? num(P.product_quantity) : 0,
     k: Math.round(k100 * f), p: r1((g("proteins_100g") || 0) * f), c: r1((g("carbohydrates_100g") || 0) * f), f: r1((g("fat_100g") || 0) * f),
     bc: code, src: "off", at: Date.now(),
   };
@@ -136,11 +136,11 @@ function parseOFF(code, P) {
 async function lookup(code) {
   const st = products();
   const hit = await st.get(code, { type: "json" });
-  if (hit && hit.k != null) return { food: hit, cached: true };
+  if (hit && hit.k != null && !(hit.src === "off" && !("pk" in hit))) return { food: hit, cached: true };
   if (hit && hit.none && Date.now() - hit.at < 3 * 864e5) return { none: true };
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
   try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments`, {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,product_quantity,product_quantity_unit,quantity,nutriments`, {
       headers: { "User-Agent": `RepLab/1.0 (${process.env.OFF_CONTACT || "personal calorie tracker"})` }, signal: ctl.signal,
     });
     if (r.status === 404) { await st.setJSON(code, { none: true, at: Date.now() }); return { none: true }; }
@@ -154,7 +154,7 @@ async function lookup(code) {
 }
 function cleanFood(b, by) {
   const s = (v, n) => String(v ?? "").slice(0, n);
-  return { n: s(b.n, 80), u: s(b.u, 40) || "1 serving", sg: num(b.sg) > 0 ? num(b.sg) : 0, su: b.su === "ml" ? "ml" : "g",
+  return { n: s(b.n, 80), u: s(b.u, 40) || "1 serving", sg: num(b.sg) > 0 ? num(b.sg) : 0, su: b.su === "ml" ? "ml" : "g", pk: num(b.pk) > 0 && num(b.pk) < 20000 ? num(b.pk) : 0,
     k: Math.round(num(b.k)), p: num(b.p), c: num(b.c), f: num(b.f), bc: String(b.bc || "").replace(/\D/g, ""), src: "user", by, at: Date.now() };
 }
 

@@ -311,7 +311,7 @@ const kOf=e=>num(e.k)*num(e.s);
 const dayKcal=d=>dayList(d).reduce((a,e)=>a+kOf(e),0);
 function goalOn(d){const g=[...S.goals].sort((a,b)=>a.from<b.from?-1:1);let k=g[0].k;for(const x of g)if(x.from<=d)k=x.k;return k}
 function setGoal(k){const t=today();S.goals=S.goals.filter(g=>g.from!==t);S.goals.push({from:t,k});saveCore()}
-function addEntry(v,s,meal,date){const e={id:rid(),f:v.id||null,n:v.n,u:v.u||'1 serving',k:num(v.k),p:num(v.p),c:num(v.c),fa:num(v.f),s:num(s)||1,m:meal,sg:num(v.sg)||0,su:v.su||'g'};
+function addEntry(v,s,meal,date){const e={id:rid(),f:v.id||null,n:v.n,u:v.u||'1 serving',k:num(v.k),p:num(v.p),c:num(v.c),fa:num(v.f),s:num(s)||1,m:meal,sg:num(v.sg)||0,su:v.su||'g',pk:num(v.pk)||0};
  const arr=dayList(date).slice();arr.push(e);setDay(date,arr);
  if(v.id){const f=S.foods.find(x=>x.id===v.id);if(f){f.uses=(f.uses||0)+1;f.last=Date.now();saveCore()}}
  return e}
@@ -424,9 +424,10 @@ function foodRows(list,mode){
  return list.map(f=>`<div class="food ${mode==='manage'?'':'a'}"><div class="nm"><b style="font-weight:600">${esc(f.n)}</b><br><span class="mute">${esc(f.u)}${f.sg&&!/\d\s*(g|ml)\b/i.test(f.u)?' ('+esc(f.sg)+' '+esc(f.su||'g')+')':''} · ${k0(f.k)} kcal${f.bc?' · barcode':''}</span></div>
  ${mode==='manage'?`<span class="mute num">${f.uses||0}×</span><button class="btn g s" data-act="editfood" data-id="${esc(f.id)}">Edit</button>`
  :`<button class="btn s" data-act="pick" data-id="${esc(f.id)}">Add</button>`}</div>`).join('')}
-function portionLabel(e){const s=num(e.s);const fr=FR2.find(x=>Math.abs(x[0]-s)<1e-6);
- if(num(e.sg)){const g=+(s*num(e.sg)).toFixed(1);const unit=e.su||'g';return fr?`${fr[1]} · ${g} ${unit}`:`${g} ${unit}`}
- return s===1?e.u:fr?`${fr[1].replace(/ servings?/,'')} × ${e.u}`:`${+s.toFixed(2)} × ${e.u}`}
+function portionLabel(e){const s=num(e.s),sg=num(e.sg),pk=num(e.pk),unit=e.su||'g';
+ if(sg){const g=+(s*sg).toFixed(1);if(Math.abs(s-1)<1e-6)return`1 serving · ${g} ${unit}`;
+  if(pk){const pf=PF.find(([f])=>Math.abs(f*pk-g)<.05);if(pf)return`${pf[1]} · ${g} ${unit}`}return`${g} ${unit}`}
+ return s===1?e.u:`${+s.toFixed(2)} × ${e.u}`}
 
 /* ---------- History ---------- */
 let hMode='day';
@@ -574,6 +575,7 @@ const mealSeg=m=>`<div class="seg">${MEALS.map(([k,l])=>`<label><input type="rad
 function foodForm(v,mode){v=v||{};return`<form id="mf">
  <label class="f">Food name<input name="n" required value="${esc(v.n)}" placeholder="e.g. Greek yoghurt"></label>
  <div class="g2"><label class="f">Serving name<input name="u" value="${esc(v.u||'1 serving')}" placeholder="e.g. 1 pot"></label><label class="f">Serving weight g/ml<input name="sg" inputmode="decimal" value="${esc(v.sg||'')}" placeholder="optional, e.g. 150"></label></div>
+ <label class="f">Pack size g/ml (whole product)<input name="pk" inputmode="decimal" value="${esc(v.pk||'')}" placeholder="optional, e.g. 400"></label>
  <label class="f">Calories per serving<input name="k" inputmode="decimal" required value="${esc(v.k??'')}" placeholder="kcal"></label>
  <div class="g3"><label class="f">Protein g<input name="p" inputmode="decimal" value="${esc(v.p||'')}"></label><label class="f">Carbs g<input name="c" inputmode="decimal" value="${esc(v.c||'')}"></label><label class="f">Fat g<input name="f" inputmode="decimal" value="${esc(v.f||'')}"></label></div>
  <label class="f">Barcode (optional)<input name="bc" inputmode="numeric" value="${esc(v.bc||'')}"></label>
@@ -581,12 +583,13 @@ function foodForm(v,mode){v=v||{};return`<form id="mf">
  <p class="mute" style="margin-top:8px" id="sghint">Add the serving weight to log by grams as well as by serving. Changing it later rescales calories, protein, carbs and fat to match.</p>
  ${v.est?'<p class="tip">These numbers are Claude’s estimate. Check them against the packet if you can.</p>':''}
  <button class="btn w" type="submit">${mode==='add'?'Next: choose portion':'Save food'}</button></form>`}
-const FR2=[[2,'2 servings'],[1.5,'1½ servings'],[1,'1 serving'],[.75,'¾ serving'],[.5,'½ serving'],[.25,'¼ serving']];
+const PF=[[1,'Whole pack'],[.75,'¾ pack'],[.5,'½ pack'],[.25,'¼ pack']];
+function portionOpts(F){const sg=num(F.sg),pk=num(F.pk),o=[[1,'1 serving']];if(sg&&pk&&Math.abs(pk-sg)>.01)PF.forEach(([f,l])=>o.push([+(f*pk/sg).toFixed(6),l]));else if(sg&&pk)PF.slice(1).forEach(([f,l])=>o.push([f,l]));return o}
 function portionSheet(){const F=SH.food,s=SH.s,sg=num(F.sg),unit=F.su||'g';const kc=num(F.k)*s;
- const preset=FR2.find(x=>Math.abs(x[0]-s)<1e-6);const custom=SH.custom||!preset;
+ const OPTS=portionOpts(F);const preset=OPTS.find(x=>Math.abs(x[0]-s)<1e-6);const custom=SH.custom||!preset;
  const opt=(v,l)=>`<option value="${v}" ${!custom&&Math.abs(v-s)<1e-6?'selected':''}>${l}${sg?` (${+(v*sg).toFixed(1)} ${unit})`:''} · ${k0(num(F.k)*v)} kcal</option>`;
- return`<p class="mute">${esc(F.u)}${sg?` · ${esc(sg)} ${esc(unit)} per serving`:''} · ${k0(F.k)} kcal per serving${SH.src?' · '+esc(SH.src):''}</p>
- <label class="f" style="margin-top:14px">Portion<select id="psel" style="margin-top:4px;font-weight:600">${FR2.map(([v,l])=>opt(v,l)).join('')}<option value="custom" ${custom?'selected':''}>${sg?`Enter ${unit==='ml'?'millilitres':'grams'}…`:'Enter servings…'}</option></select></label>
+ return`<p class="mute">${esc(F.u)}${sg?` · ${esc(sg)} ${esc(unit)} per serving`:''}${num(F.pk)?` · pack ${esc(F.pk)} ${esc(unit)}`:''} · ${k0(F.k)} kcal per serving${SH.src?' · '+esc(SH.src):''}</p>${sg&&!num(F.pk)?'<p class="mute" style="margin-top:4px">Add the pack size to this food (My foods, Edit) to get whole, ¾, ½ and ¼ pack options.</p>':''}
+ <label class="f" style="margin-top:14px">Portion<select id="psel" style="margin-top:4px;font-weight:600">${OPTS.map(([v,l])=>opt(v,l)).join('')}<option value="custom" ${custom?'selected':''}>${sg?`Enter ${unit==='ml'?'millilitres':'grams'}…`:'Enter servings…'}</option></select></label>
  <div id="pcustom" ${custom?'':'hidden'}>${sg?`<label class="f">Amount in ${unit}<input id="pg" inputmode="decimal" value="${esc(+(s*sg).toFixed(1))}" placeholder="e.g. 85"></label>
  <div class="row" style="margin-top:8px">${[-10,-5,5,10].map(d=>`<button type="button" class="btn g s" data-act="gstep" data-v="${d}">${d>0?'+':''}${d} ${esc(unit)}</button>`).join('')}</div>`
  :`<label class="f">Servings<input id="ps" inputmode="decimal" value="${esc(+s.toFixed(2))}"></label><p class="mute" style="margin-top:6px">Add a serving weight to this food (My foods, Edit) to log by grams.</p>`}</div>
@@ -691,7 +694,7 @@ async function readLabel(file){if(!SAMPLE_IMG)return;SH.scan=Object.assign(SH.sc
 async function estimate(q){if(!SAMPLE||!q)return;const b=document.querySelector('[data-act=estimate]');if(b){b.disabled=true;b.textContent='Estimating…'}
  try{const r=await API('/ai',{method:'POST',body:{kind:'estimate',text:q}});const o=fromAI(parseJSON(r.text),{est:1});if(!o||!o.k)throw 0;SH.pre=o;renderSheet()}
  catch(e){toast('Couldn’t estimate that one');renderSheet()}}
-function shareFood(f){if(!f.bc||VIEW)return;API('/food',{method:'POST',body:{bc:f.bc,n:f.n,u:f.u,sg:f.sg,su:f.su,k:f.k,p:f.p,c:f.c,f:f.f}}).catch(()=>{})}
+function shareFood(f){if(!f.bc||VIEW)return;API('/food',{method:'POST',body:{bc:f.bc,n:f.n,u:f.u,sg:f.sg,su:f.su,pk:f.pk,k:f.k,p:f.p,c:f.c,f:f.f}}).catch(()=>{})}
 
 /* ---------- Sync with the server ---------- */
 let dirty=new Set(),writing=false,syncState='local',flushT=null;
@@ -785,9 +788,9 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  else if(a==='health')openSheet({mode:'health'});
  else if(a==='stoplive'){stopLive();renderSheet()}
  else if(a==='repeat'){const m=b.dataset.m;const src=dayList(addD(cur,-1)).filter(e=>e.m===m);const arr=dayList(cur).concat(src.map(e=>({...e,id:rid()})));setDay(cur,arr);render();toast('Copied '+src.length+' item'+(src.length===1?'':'s'))}
- else if(a==='editent'){const e=dayList(cur).find(x=>x.id===b.dataset.id);if(e)openSheet({mode:'portion',entryId:e.id,s:num(e.s)||1,meal:e.m,food:{id:e.f,n:e.n,u:e.u,k:e.k,p:e.p,c:e.c,f:e.fa,sg:e.sg,su:e.su}})}
+ else if(a==='editent'){const e=dayList(cur).find(x=>x.id===b.dataset.id);if(e)openSheet({mode:'portion',entryId:e.id,s:num(e.s)||1,meal:e.m,food:{id:e.f,n:e.n,u:e.u,k:e.k,p:e.p,c:e.c,f:e.fa,sg:e.sg,su:e.su,pk:e.pk}})}
  else if(a==='delent'){const d=cur,old=dayList(d);const e=old.find(x=>x.id===SH.entryId);setDay(d,old.filter(x=>x.id!==SH.entryId));closeSheet();render();toast('Removed '+(e?e.n:''),()=>setDay(d,old))}
- else if(a==='keepent'){const e=dayList(cur).find(x=>x.id===SH.entryId);if(!e)return;const f={id:rid(),n:e.n,u:e.u,k:e.k,p:e.p,c:e.c,f:e.fa,sg:e.sg||0,su:e.su||'g',bc:'',uses:1,last:Date.now()};S.foods.push(f);e.f=f.id;setDay(cur,dayList(cur));saveCore();closeSheet();render();toast('Saved to My foods')}
+ else if(a==='keepent'){const e=dayList(cur).find(x=>x.id===SH.entryId);if(!e)return;const f={id:rid(),n:e.n,u:e.u,k:e.k,p:e.p,c:e.c,f:e.fa,sg:e.sg||0,su:e.su||'g',pk:e.pk||0,bc:'',uses:1,last:Date.now()};S.foods.push(f);e.f=f.id;setDay(cur,dayList(cur));saveCore();closeSheet();render();toast('Saved to My foods')}
  else if(a==='newfood')openSheet({mode:'food',id:null,pre:null});
  else if(a==='editfood')openSheet({mode:'food',id:b.dataset.id});
  else if(a==='delfood'){const old=S.foods.slice();S.foods=S.foods.filter(f=>f.id!==SH.id);saveCore();closeSheet();render();toast('Food deleted',()=>{S.foods=old;saveCore()})}
@@ -847,7 +850,7 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
  if(f.id==='pwf'){try{await API('/password',{method:'POST',body:{current:o.current,next:o.next}});f.reset();toast('Password updated')}catch(e){toast(e.message)}return}
  if(f.id==='newuser'){try{await API('/admin/users',{method:'POST',body:{username:o.username,password:o.password,role:o.admin?'admin':'user'}});toast('Created '+o.username.toLowerCase());ADM=null;render()}catch(e){toast(e.message)}return}
  if(f.id==='mf'){const k=num(o.k);if(!o.n||!(k>=0)||o.k===''){toast('Add a name and calories');return}
-  const v={n:o.n.slice(0,80),u:(o.u||'1 serving').slice(0,40),k,p:num(o.p),c:num(o.c),f:num(o.f),sg:num(o.sg)>0?num(o.sg):0,su:(SH.pre&&SH.pre.su)||'g',bc:String(o.bc||'').replace(/\D/g,'')};
+  const v={n:o.n.slice(0,80),u:(o.u||'1 serving').slice(0,40),k,p:num(o.p),c:num(o.c),f:num(o.f),sg:num(o.sg)>0?num(o.sg):0,pk:num(o.pk)>0?num(o.pk):0,su:(SH.pre&&SH.pre.su)||'g',bc:String(o.bc||'').replace(/\D/g,'')};
   if(SH.mode==='food'){const ex=S.foods.find(x=>x.id===SH.id);if(ex)Object.assign(ex,v);else S.foods.push({id:rid(),...v,uses:0,last:Date.now()});saveCore();shareFood(v);closeSheet();render();toast('Food saved');return}
   let src=v;if(o.keep){const same=v.bc&&S.foods.find(x=>x.bc===v.bc);if(same){Object.assign(same,v);src=same}else{src={id:rid(),...v,uses:0,last:0};S.foods.push(src)}saveCore()}
   shareFood(v);openPortion(src)}
