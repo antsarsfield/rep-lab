@@ -564,7 +564,7 @@ function sortedFoods(q){const s=(q||'').toLowerCase();return S.foods.filter(f=>!
 function vFoods(){
  const list=sortedFoods(foodQ);
  return band(`<p class="lbl">${S.foods.length} saved</p><h1>My foods</h1><p class="lbl" style="margin-top:6px">Save a food once, then add it to any day in one tap.</p>`)+`<div class="wrap">
- <div class="card"><div class="row"><input id="foodq" type="search" placeholder="Search my foods" aria-label="Search my foods" value="${esc(foodQ)}" style="flex:1"><button class="btn b s" data-act="newfood">New food</button><button class="btn g s" data-act="newrec">New recipe</button></div>
+ <div class="card"><div class="row"><button class="btn b s" data-act="newfood">New food</button><button class="btn g s" data-act="newrec">New recipe</button></div><input id="foodq" type="search" placeholder="Search my foods" aria-label="Search my foods" value="${esc(foodQ)}" style="width:100%;margin-top:10px">
  <div id="foodlist">${foodRows(list,'manage')}</div></div></div>`}
 function foodRows(list,mode){
  if(!S.foods.length)return'<p class="empty">No saved foods yet. Add one manually, scan a barcode, or photograph a nutrition label.</p>';
