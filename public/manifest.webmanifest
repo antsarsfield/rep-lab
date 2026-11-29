@@ -1,0 +1,15 @@
+{
+  "name": "Rep Lab",
+  "short_name": "Rep Lab",
+  "description": "Calorie diary, barcode scanner and training log",
+  "start_url": "/#diary",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f5fb",
+  "theme_color": "#1f3fbf",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

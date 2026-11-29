@@ -8,6 +8,10 @@
 <link rel="icon" type="image/svg+xml" href="/icons/logo.svg">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Rep Lab">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
 <title>Rep Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
@@ -555,6 +559,11 @@ function vWorkout(){
 
 /* ---------- More ---------- */
 let progEx='';
+let INSTALL=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();INSTALL=e;if(tab==='more')render()});
+const STANDALONE=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function installCard(){if(STANDALONE()||VIEW)return'';const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+ return`<div class="card"><h2>Install the app</h2><p class="mute" style="margin-top:4px">Add Rep Lab to your home screen. It opens full screen with its own icon, like a normal app.</p>
+ ${INSTALL?'<button class="btn b w" data-act="install">Install Rep Lab</button>':ios?'<ol class="cues"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (square with an arrow).</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>':'<ol class="cues"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>⋮</b> menu.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li></ol>'}</div>`}
 let HC=null;
 function healthCard(){if(VIEW)return'';if(!HC){HC={loading:1};API('/health-code').then(r=>{HC=r;if(tab==='more')render()}).catch(()=>{HC={err:1}})}
  const H=HC||{};let h=`<div class="card"><div class="row sp"><h2>Health sync</h2><span class="pill ${H.has?'gr':''}">${H.loading?'…':H.has?(H.last?'Last sync '+esc(fmtWhenShort(H.last)):'Waiting for first sync'):'Off'}</span></div>
@@ -590,6 +599,7 @@ function vMore(){
  const segm=(name,opts,val)=>`<div class="seg">${opts.map(([v,l])=>`<label><input type="radio" name="${name}" value="${v}" ${String(val)===String(v)?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
  const T=themeNow();
  return band(`<p class="lbl">Limit, body weight, strength and appearance</p><h1>More</h1>`)+`<div class="wrap">
+ ${installCard()}
  ${healthCard()}
  <div class="card"><h2>Appearance</h2><p class="mute" style="margin-top:4px">Mode</p>
  <div class="tabs" style="margin-top:6px">${[['system','Match phone'],['light','Light'],['dark','Dark']].map(([k,l])=>`<button class="${(T.mode||'system')===k?'on':''}" data-act="thmode" data-v="${k}">${l}</button>`).join('')}</div>
@@ -908,6 +918,7 @@ function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.creat
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,i=+b.dataset.i,j=+b.dataset.j;
  if(VIEW&&!VIEW_OK.has(a)){ev.preventDefault();toast('Read only while viewing '+VIEW);return}
  if(a==='exitview'){exitView();return}
+ if(a==='install'){if(INSTALL){INSTALL.prompt();INSTALL.userChoice.finally(()=>{INSTALL=null;render()})}return}
  if(a==='hcnew'){if(HC&&HC.has&&!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again: the old link stops working';return}API('/health-code',{method:'POST'}).then(r=>{HC={has:true,last:0,url:r.url};render();toast('Sync link ready. Copy it now')}).catch(e=>toast(e.message));return}
  if(a==='hcoff'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to turn off';return}API('/health-code',{method:'DELETE'}).then(()=>{HC={has:false};render();toast('Health sync turned off')}).catch(e=>toast(e.message));return}
  if(a==='hccopy'){const v=$('#hcurl').value;try{navigator.clipboard.writeText(v).then(()=>toast('Link copied'),()=>{$('#hcurl').select();toast('Select and copy the link')})}catch(e){$('#hcurl').select()}return}
@@ -1035,6 +1046,7 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
  else if(f.id==='bwf'){const w=num(o.w);if(!(w>20&&w<400)){toast('Enter a weight in kg');return}const d=today();S.bw=S.bw.filter(x=>x.d!==d);S.bw.push({d,w});S.prof.w=w;saveCore();toast('Weight logged');render()}});
 window.addEventListener('hashchange',()=>{if(!ME)return;closeSheet();render();window.scrollTo(0,0)});
 boot();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
 }
 </script>
 </body>
