@@ -8,6 +8,7 @@
 //   ANTHROPIC_API_KEY  enables "photo the nutrition label" and "describe a food" estimates
 //   AI_MODEL           Claude model for those features (default claude-haiku-5-5)
 //   OFF_CONTACT        email shown to Open Food Facts in the User-Agent header
+import { quickGuess } from "../lib/quickguess.mjs";
 import { getVapid, pushStore, pushUser, validSub } from "../lib/push.mjs";
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
@@ -190,65 +191,73 @@ function cleanJSON(text, kind) {
   if (kind === "label") return o.error || Number.isFinite(+o.kcal) ? JSON.stringify(o) : null;
   return JSON.stringify(o);
 }
-// Netlify stops a function at 30 s, so every AI call works to a shared deadline and gives up in time
-// to send a proper error (or try the other provider) instead of a 502.
-const AI_BUDGET_MS = 24_000;
-const left = (deadline) => deadline - Date.now();
-async function viaGemini(prompt, image, maxTokens, kind, deadline) {
+// Netlify stops a function at 30 s. To always answer in time, AI calls race each other:
+//  0 s  main Gemini model, thinking switched off (food estimates don't need it)
+//  6 s  if still waiting (or the first failed), a faster "lite" model joins with a "be quick" prompt
+// 12 s  Claude joins, if it's set up
+// ~20 s nothing usable yet: stop waiting. Meals get a built-in quick guess; photos/labels get a clear message.
+const AI_BUDGET_MS = 20_000;
+const QUICK = "\nBe fast: a sensible rough estimate is fine. Keep the note very short.";
+async function geminiOnce(model, prompt, image, kind, maxTokens, signal) {
   gemini = gemini || new GoogleGenAI({}); // reads GEMINI_API_KEY (your own key) or Netlify AI Gateway's injected one
   const parts = [{ text: prompt }];
   if (image) parts.push({ inlineData: { mimeType: "image/jpeg", data: image } });
-  let last;
-  for (const model of list(process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-flash-latest")) {
-    try {
-      // generous output limit: newer Gemini models "think" first and that counts towards it
-      const ms = Math.min(left(deadline) - 1500, 16_000);
-      if (ms < 3000) { last = last || new Error("Out of time"); break; }
-      const t0 = Date.now();
-      const base = { responseMimeType: "application/json", maxOutputTokens: Math.max(4096, maxTokens), temperature: 0.2, abortSignal: AbortSignal.timeout(ms), httpOptions: { timeout: ms } };
-      let r;
-      // keep "thinking" short: food estimates don't need it and it is what made replies slow
-      try { r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { ...base, thinkingConfig: { thinkingBudget: 256 } } }); }
-      catch (e) { if ((e && (e.status || e.code)) !== 400 || left(deadline) < 4000) throw e; r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { ...base, abortSignal: AbortSignal.timeout(Math.min(ms, left(deadline) - 1500)) } }); }
-      console.log("Gemini", model, "answered in", Date.now() - t0, "ms");
-      const t = typeof r.text === "function" ? r.text() : r.text;
-      const ok = cleanJSON(t, kind);
-      if (ok) return ok;
-      last = new Error(`Gemini ${model} gave an incomplete answer (${String(t || "").length} chars)`); console.error(last.message);
-    } catch (e) { last = e; const st = e && (e.status || e.code); console.error("Gemini", model, st, e && e.message && e.message.slice(0, 160)); if (st === 401 || st === 403 || st === 429) break; }
+  const base = { responseMimeType: "application/json", maxOutputTokens: Math.max(2048, maxTokens), temperature: 0.2, abortSignal: signal };
+  const t0 = Date.now();
+  let r;
+  try { r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { ...base, thinkingConfig: { thinkingBudget: 0 } } }); }
+  catch (e) {
+    // some models refuse "no thinking": ask again with the lowest setting they allow
+    if ((e && (e.status || e.code)) !== 400 || signal.aborted) throw e;
+    r = await gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: { ...base, thinkingConfig: { thinkingLevel: "low" } } })
+      .catch((e2) => { if ((e2 && (e2.status || e2.code)) !== 400 || signal.aborted) throw e2; return gemini.models.generateContent({ model, contents: [{ role: "user", parts }], config: base }); });
   }
-  throw last || new Error("Gemini returned nothing");
+  const t = typeof r.text === "function" ? r.text() : r.text;
+  const ok = cleanJSON(t, kind);
+  console.log("Gemini", model, ok ? "answered" : "gave an unusable answer", "in", Date.now() - t0, "ms");
+  if (!ok) throw new Error(`Gemini ${model} gave an incomplete answer`);
+  return ok;
 }
-async function viaClaude(prompt, image, maxTokens, kind, deadline) {
+async function claudeOnce(model, prompt, image, kind, maxTokens, signal) {
   anthropic = anthropic || new Anthropic(); // Netlify AI Gateway injects ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL
   const content = image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt }] : prompt;
-  let last;
-  for (const model of list(process.env.CLAUDE_MODEL, "claude-haiku-5-5", "claude-sonnet-5-5")) {
-    try {
-      const ms = left(deadline) - 1500;
-      if (ms < 3000) { last = last || new Error("Out of time"); break; }
-      const msg = await anthropic.messages.create({ model, max_tokens: Math.max(1500, maxTokens), messages: [{ role: "user", content }] }, { timeout: ms, maxRetries: 0 });
-      const ok = cleanJSON((msg.content || []).map((c) => c.text || "").join(""), kind);
-      if (ok) return ok;
-      last = new Error(`Claude ${model} gave an incomplete answer`);
-    } catch (e) { last = e; if (!(e && (e.status === 404 || e.status === 400))) break; }
-  }
-  throw last;
+  const msg = await anthropic.messages.create({ model, max_tokens: Math.max(1500, maxTokens), messages: [{ role: "user", content }] }, { signal, maxRetries: 0 });
+  const ok = cleanJSON((msg.content || []).map((c) => c.text || "").join(""), kind);
+  if (!ok) throw new Error(`Claude ${model} gave an incomplete answer`);
+  return ok;
 }
 async function callAI(prompt, image, maxTokens, kind, budget) {
-  const order = (process.env.AI_PROVIDER || "gemini") === "claude" ? ["claude", "gemini"] : ["gemini", "claude"];
-  const deadline = Date.now() + Math.min(AI_BUDGET_MS, Math.max(8000, num(budget) || AI_BUDGET_MS));
-  let last;
-  for (const p of order) {
-    if (p === "gemini" && !hasGemini()) continue;
-    if (p === "claude" && !hasClaude()) continue;
-    try { return { text: await (p === "gemini" ? viaGemini : viaClaude)(prompt, image, maxTokens, kind, deadline), provider: p }; }
-    catch (e) { last = e; console.error("AI error", p, e && (e.status || e.code), e && e.message && e.message.slice(0, 200)); if (process.env.AI_FALLBACK === "off") break; }
-  }
-  if (last && (last.name === "AbortError" || last.name === "TimeoutError" || /out of time|timed? ?out|abort/i.test(last.message || ""))) {
-    const e = new Error("The AI took too long to answer. Try again, or describe it more simply."); e.status = 504; throw e;
-  }
-  throw last || new Error("No AI provider configured");
+  const budgetMs = Math.min(AI_BUDGET_MS, Math.max(8000, num(budget) || AI_BUDGET_MS));
+  const stop = new AbortController();
+  const plan = [];
+  const gOK = hasGemini(), cOK = hasClaude() && process.env.AI_FALLBACK !== "off";
+  const claudeFirst = (process.env.AI_PROVIDER || "gemini") === "claude";
+  const g1 = () => ["gemini", (sig) => geminiOnce(process.env.GEMINI_MODEL || "gemini-flash-latest", prompt, image, kind, maxTokens, sig)];
+  const g2 = () => ["gemini-lite", (sig) => geminiOnce(process.env.GEMINI_FAST_MODEL || "gemini-flash-lite-latest", prompt + QUICK, image, kind, Math.min(maxTokens, 1200), sig)];
+  const c1 = () => ["claude", (sig) => claudeOnce(process.env.CLAUDE_MODEL || "claude-haiku-5-5", prompt, image, kind, maxTokens, sig)];
+  if (claudeFirst) { if (cOK) plan.push(c1()); if (gOK) plan.push(g1(), g2()); }
+  else { if (gOK) plan.push(g1(), g2()); if (cOK) plan.push(c1()); }
+  if (!plan.length) throw new Error("No AI provider configured");
+  const STARTS = [0, 6000, 12000];
+  return await new Promise((resolve, reject) => {
+    let running = 0, next = 0, done = false, lastErr;
+    const timers = [];
+    const finish = (fn, v) => { if (done) return; done = true; timers.forEach(clearTimeout); stop.abort(); fn(v); };
+    const launch = () => {
+      if (done || next >= plan.length) return;
+      const [name, run] = plan[next++]; running++;
+      run(stop.signal).then((text) => finish(resolve, { text, provider: name }))
+        .catch((e) => {
+          running--; if (!stop.signal.aborted) { lastErr = e; console.error("AI error", name, e && (e.status || e.code), e && e.message && e.message.slice(0, 160)); }
+          if (done) return;
+          if (next < plan.length) launch();          // a failure brings the next one in straight away
+          else if (!running) finish(reject, lastErr); // everyone has failed
+        });
+    };
+    launch();
+    for (let k = 1; k < plan.length; k++) timers.push(setTimeout(() => { if (next <= k) launch(); }, STARTS[k] ?? STARTS[STARTS.length - 1]));
+    timers.push(setTimeout(() => { const e = new Error("Out of time"); e.status = 504; finish(reject, e); }, budgetMs));
+  });
 }
 const normText = (q) => q.toLowerCase().replace(/[^a-z0-9%.\s]/g, " ").replace(/\s+/g, " ").trim();
 const hashKey = (t) => crypto.createHash("sha256").update(t).digest("hex").slice(0, 40);
@@ -293,7 +302,10 @@ async function askClaude(u, b) {
     return json({ text: r.text });
   } catch (e) {
     u.aiCount = Math.max(0, u.aiCount - 1); await putUser(u).catch(() => {}); // a failed try doesn't use up the daily limit
-    return e && e.status === 504 ? fail(504, e.message) : fail(502, "The AI service didn't answer. Try again in a moment.");
+    // Always give the app something usable instead of an error.
+    if (b.kind === "meal" || b.kind === "estimate") return json({ text: JSON.stringify(quickGuess(b.text)), guess: true });
+    if (b.kind === "photo") return json({ text: JSON.stringify({ items: [], note: "The AI was too busy to read the photo just now. Describe the meal in words instead, or try the photo again." }), guess: true });
+    return json({ text: JSON.stringify({ error: "The AI was too busy to read the label just now. Type the values in, or try again." }), guess: true });
   }
 }
 

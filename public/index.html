@@ -1249,11 +1249,11 @@ async function API(path,opt={}){const r=await fetch('/api'+path,{method:opt.meth
 /* ---------- AI with up to 60 s of retries and a visible progress panel ---------- */
 const AI_MAX_MS=60000;let AIRUN=null;
 function aiWaitMsg(r){const s=(Date.now()-r.t0)/1000;
- if(s>48)return'Nearly out of time…';if(r.attempt>1)return`Taking longer than usual. Trying again…`;
- if(s>18)return'Still working. Busy plates take a bit longer…';if(s>8)return'Still thinking…';return r.label}
+ if(r.attempt>1)return'Connection dropped. Trying again…';if(s>14)return'Nearly there. If the AI is busy you\u2019ll get a quick guess to check…';
+ if(s>6)return'Still working. Trying a faster model too…';return r.label}
 function aiWaitDraw(){const r=AIRUN,el=$('#aiwait');if(!el)return;if(!r){el.classList.remove('on');return}
  const ms=Date.now()-r.t0;el.classList.add('on');
- $('#aiwmsg').textContent=aiWaitMsg(r);$('#aiwsec').textContent=Math.floor(ms/1000)+'s';$('#aiwbar').style.width=Math.min(100,ms/AI_MAX_MS*100)+'%'}
+ $('#aiwmsg').textContent=aiWaitMsg(r);$('#aiwsec').textContent=Math.floor(ms/1000)+'s';$('#aiwbar').style.width=Math.min(100,ms/21000*100)+'%'}
 async function aiCall(body,label){if(AIRUN){const e=new Error('Already working on one. Wait for it to finish.');throw e}
  const r={t0:Date.now(),attempt:1,label:label||'Working it out…',ctrl:null,cancel:false};AIRUN=r;aiWaitDraw();const tick=setInterval(aiWaitDraw,250);
  try{for(;;){const left=AI_MAX_MS-(Date.now()-r.t0);
