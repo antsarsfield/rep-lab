@@ -135,7 +135,10 @@ export async function searchShops(q, limit = 25) {
     }
     if (ok) out.push({ r, score: score * 1000 - i / 10 }); // earlier = more popular
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, limit).map(({ r }) => ({
+  // the same product often has several barcodes (pack redesigns, multipacks): show it once
+  const seen = new Set();
+  const uniq = out.sort((a, b) => b.score - a.score).filter(({ r }) => { const k = norm(r[1]) + "|" + r[6] + "|" + r[3]; if (seen.has(k)) return false; seen.add(k); return true; });
+  return uniq.slice(0, limit).map(({ r }) => ({
     n: r[1], u: r[2], sg: r[3], su: r[4], pk: r[5], k: r[6], p: r[7], c: r[8], f: r[9], bc: r[0], shops: r[10],
   }));
 }
