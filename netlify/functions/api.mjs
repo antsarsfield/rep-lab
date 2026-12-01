@@ -188,6 +188,7 @@ function cleanJSON(text, kind) {
   const m = String(text || "").match(/\{[\s\S]*\}/);
   if (!m) return null;
   let o; try { o = JSON.parse(m[0]); } catch { return null; }
+  if (kind === "photo") return Array.isArray(o.items) && o.items.every((x) => x && x.name && Number.isFinite(+x.kcal)) ? JSON.stringify(o) : null;
   if (kind === "meal") return Array.isArray(o.items) && o.items.length && o.items.every((x) => x && x.name && Number.isFinite(+x.kcal)) ? JSON.stringify(o) : null;
   if (kind === "label") return o.error || Number.isFinite(+o.kcal) ? JSON.stringify(o) : null;
   return JSON.stringify(o);
@@ -199,6 +200,31 @@ function cleanJSON(text, kind) {
 // ~20 s nothing usable yet: stop waiting. Meals get a built-in quick guess; photos/labels get a clear message.
 const AI_BUDGET_MS = 20_000;
 const QUICK = "\nBe fast: a sensible rough estimate is fine. Keep the note very short.";
+// Google renames models often, so ask it which ones this key can use (cached for a day)
+// and pick the newest "flash" and "flash-lite". GEMINI_MODEL / GEMINI_FAST_MODEL env vars still override.
+let GMODELS = null;
+const ver = (n) => (n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || "0";
+async function geminiModels() {
+  if (GMODELS && Date.now() - GMODELS.at < 6 * 3600e3) return GMODELS;
+  const saved = await settings().get("gemini-models", { type: "json" }).catch(() => null);
+  if (saved && Date.now() - saved.at < 24 * 3600e3 && saved.main) return (GMODELS = saved);
+  gemini = gemini || new GoogleGenAI({});
+  const names = [];
+  try {
+    const pager = await Promise.race([gemini.models.list({ config: { pageSize: 200 } }), new Promise((_, rej) => setTimeout(() => rej(new Error("slow")), 4000))]);
+    for await (const m of pager) {
+      const acts = m.supportedActions || m.supportedGenerationMethods || [];
+      const n = String(m.name || "").replace(/^models\//, "");
+      if (acts.includes("generateContent") && /^gemini-[\d.]+-flash(-lite)?$/.test(n)) names.push(n);
+      if (names.length > 60) break;
+    }
+  } catch (e) { console.error("Couldn't list Gemini models", e && e.message); }
+  const pick = (lite) => names.filter((n) => n.endsWith("-lite") === lite).sort((a, b) => parseFloat(ver(b)) - parseFloat(ver(a)))[0];
+  const out = { at: Date.now(), main: pick(false) || "gemini-2.5-flash", lite: pick(true) || "gemini-2.5-flash-lite", seen: names.slice(0, 20) };
+  console.log("Gemini models chosen", out.main, out.lite);
+  if (names.length) await settings().setJSON("gemini-models", out).catch(() => {});
+  return (GMODELS = out);
+}
 async function geminiOnce(model, prompt, image, kind, maxTokens, signal) {
   gemini = gemini || new GoogleGenAI({}); // reads GEMINI_API_KEY (your own key) or Netlify AI Gateway's injected one
   const parts = [{ text: prompt }];
@@ -215,7 +241,7 @@ async function geminiOnce(model, prompt, image, kind, maxTokens, signal) {
   }
   const t = typeof r.text === "function" ? r.text() : r.text;
   const ok = cleanJSON(t, kind);
-  console.log("Gemini", model, ok ? "answered" : "gave an unusable answer", "in", Date.now() - t0, "ms");
+  console.log("Gemini", model, ok ? "answered" : "gave an unusable answer: " + String(t || "").slice(0, 120), "in", Date.now() - t0, "ms");
   if (!ok) throw new Error(`Gemini ${model} gave an incomplete answer`);
   return ok;
 }
@@ -224,7 +250,7 @@ async function claudeOnce(model, prompt, image, kind, maxTokens, signal) {
   const content = image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt }] : prompt;
   const msg = await anthropic.messages.create({ model, max_tokens: Math.max(1500, maxTokens), messages: [{ role: "user", content }] }, { signal, maxRetries: 0 });
   const ok = cleanJSON((msg.content || []).map((c) => c.text || "").join(""), kind);
-  if (!ok) throw new Error(`Claude ${model} gave an incomplete answer`);
+  if (!ok) throw new Error(`Claude ${model} gave an unusable answer: ${(msg.content || []).map((c) => c.text || "").join("").slice(0, 120)}`);
   return ok;
 }
 async function callAI(prompt, image, maxTokens, kind, budget) {
@@ -233,8 +259,9 @@ async function callAI(prompt, image, maxTokens, kind, budget) {
   const plan = [];
   const gOK = hasGemini(), cOK = hasClaude() && process.env.AI_FALLBACK !== "off";
   const claudeFirst = (process.env.AI_PROVIDER || "gemini") === "claude";
-  const g1 = () => ["gemini", (sig) => geminiOnce(process.env.GEMINI_MODEL || "gemini-flash-latest", prompt, image, kind, maxTokens, sig)];
-  const g2 = () => ["gemini-lite", (sig) => geminiOnce(process.env.GEMINI_FAST_MODEL || "gemini-flash-lite-latest", prompt + QUICK, image, kind, Math.min(maxTokens, 1200), sig)];
+  const GM = gOK ? await geminiModels() : {};
+  const g1 = () => ["gemini", (sig) => geminiOnce(process.env.GEMINI_MODEL || GM.main, prompt, image, kind, maxTokens, sig)];
+  const g2 = () => ["gemini-lite", (sig) => geminiOnce(process.env.GEMINI_FAST_MODEL || GM.lite, prompt + QUICK, image, kind, Math.min(maxTokens, 1200), sig)];
   const c1 = () => ["claude", (sig) => claudeOnce(process.env.CLAUDE_MODEL || "claude-haiku-5-5", prompt, image, kind, maxTokens, sig)];
   if (claudeFirst) { if (cOK) plan.push(c1()); if (gOK) plan.push(g1(), g2()); }
   else { if (gOK) plan.push(g1(), g2()); if (cOK) plan.push(c1()); }
@@ -249,7 +276,8 @@ async function callAI(prompt, image, maxTokens, kind, budget) {
       const [name, run] = plan[next++]; running++;
       run(stop.signal).then((text) => finish(resolve, { text, provider: name }))
         .catch((e) => {
-          running--; if (!stop.signal.aborted) { lastErr = e; console.error("AI error", name, e && (e.status || e.code), e && e.message && e.message.slice(0, 160)); }
+          running--; if (e && (e.status || e.code) === 404 && name.startsWith("gemini")) { GMODELS = null; settings().delete("gemini-models").catch(() => {}); }
+          if (!stop.signal.aborted) { lastErr = e; console.error("AI error", name, e && (e.status || e.code), e && e.message && e.message.slice(0, 160)); }
           if (done) return;
           if (next < plan.length) launch();          // a failure brings the next one in straight away
           else if (!running) finish(reject, lastErr); // everyone has failed
@@ -297,7 +325,7 @@ async function askClaude(u, b) {
   if (cfg.siteDaily && usage.ai >= cfg.siteDaily) return fail(429, "The app has hit today's AI limit. Try again tomorrow, or type it in.");
   u.aiCount++; await putUser(u); await bumpUsage("ai");
   try {
-    const r = await callAI(prompt, image, max, b.kind === "label" ? "label" : "meal", b.budget);
+    const r = await callAI(prompt, image, max, b.kind === "label" ? "label" : b.kind === "photo" ? "photo" : "meal", b.budget);
     if (b.kind === "photo" && !(JSON.parse(r.text).items || []).length) return json({ text: r.text });
     if (cacheKey) await aiCache().setJSON(cacheKey, { text: r.text, at: Date.now(), by: r.provider });
     return json({ text: r.text });
