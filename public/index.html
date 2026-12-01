@@ -1111,7 +1111,7 @@ function renderSheet(){if(!SH)return;const el=$('#sheet');let h='';setTimeout(()
  const top=(t)=>`<div class="row sp" style="margin-bottom:12px"><h2>${t}</h2><button class="btn g s" data-act="close">Close</button></div>`;
  if(SH.mode==='add'){
   h=top('Add food · '+fmtLong(cur))+mealSeg(SH.meal)+`<div class="tabs" style="margin-top:14px">${[['saved','My foods'],['scan','Scan'],['describe','Describe'],['manual','Manual']].map(([k,l])=>`<button class="${SH.tab===k?'on':''}" data-act="stab" data-t="${k}">${l}</button>`).join('')}</div>`;
-  if(SH.tab==='saved')h+=`<input id="sq" type="search" placeholder="Search my foods" aria-label="Search my foods" value="${esc(SH.q||'')}" style="margin-top:12px"><div id="slist">${foodRows(sortedFoods(SH.q),'add')}</div>`;
+  if(SH.tab==='saved')h+=`<input id="sq" type="search" placeholder="Search my foods and shop foods" aria-label="Search my foods and shop foods" value="${esc(SH.q||'')}" style="margin-top:12px"><div id="slist">${foodRows(sortedFoods(SH.q),'add')}</div><div id="shoplist">${shopRows()}</div>`;
   else if(SH.tab==='scan')h+=scanPane();
   else if(SH.tab==='describe')h+=describePane();
   else h+=foodForm(SH.pre,'add');}
@@ -1328,6 +1328,7 @@ function vAdmin(){if(!ME||ME.role!=='admin')return band('<h1>Admins only</h1>');
  <form class="card" id="newuser"><h2>Add a user</h2><div class="g2"><label class="f">Username<input name="username" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="e.g. sam" required></label><label class="f">Password<input name="password" type="text" autocomplete="new-password" placeholder="8+ characters" required></label></div>
  <label class="row" style="margin-top:12px;gap:8px"><input type="checkbox" name="admin"> Make this user an admin</label><button class="btn w b" type="submit">Create user</button><p class="mute" style="margin-top:6px">Send them the username and password yourself. They can change the password under More.</p></form>
  ${aiCard()}
+ ${shopsCard()}
  ${backupCard()}
  ${ADM?us.map(u=>`<article class="card"><div class="row sp"><div><h3>${esc(u.username)}${u.role==='admin'?' <span class="pill">admin</span>':''}${u.disabled?' <span class="pill r">disabled</span>':''}</h3><p class="mute">Last active ${ago(u.lastSeen)}</p></div><button class="btn b s" data-act="viewas" data-u="${esc(u.username)}">View</button></div>
  <div class="g3" style="margin-top:10px"><div class="stat"><b>${u.today?k0(u.today):'–'}</b><span class="mute">kcal today</span></div><div class="stat"><b>${u.avg7?k0(u.avg7):'–'}</b><span class="mute">avg / day (7d)</span></div><div class="stat"><b>${u.logged7}/7</b><span class="mute">days logged</span></div></div>
@@ -1349,6 +1350,39 @@ function backupCard(){const B=ADMBK;if(!B||B.loading)return'<div class="card"><h
  ${B.undo?'<button class="btn g s" style="margin-top:12px" data-act="bkundo">Undo last restore</button>':''}</div>`;
  return h}
 async function bkCall(path,body,msg){try{toast('Working…');const r=await API('/admin/backups/'+path,{method:'POST',body:body||{}});ADMBK=null;ADM=null;toast(msg(r));render()}catch(e){toast(e.message);ADMBK=null;render()}}
+
+/* ---------- Shop foods (UK supermarket catalogue) ---------- */
+let SHOPQ={q:'',list:null,t:0,busy:0},SHOPHITS=[];
+function shopRows(){if(!SHOPQ.q||SHOPQ.q.length<2)return'';if(SHOPQ.busy&&!SHOPQ.list)return'<p class="lbl" style="margin-top:14px">From shops</p><p class="mute">Searching…</p>';
+ const L=SHOPQ.list||[];SHOPHITS=L;if(!L.length)return SHOPQ.busy?'':'<p class="lbl" style="margin-top:14px">From shops</p><p class="empty">No shop foods match. Try fewer words, scan the barcode, or use Describe.</p>';
+ return`<p class="lbl" style="margin-top:14px">From shops</p>${L.map((f,i)=>`<div class="food a"><div class="nm"><b style="font-weight:600">${esc(f.n)}</b><br><span class="mute">${esc(f.u)} · ${k0(f.k)} kcal${f.shops?' · '+esc(f.shops):''}</span></div><button class="btn s" data-act="pickshop" data-i="${i}">Add</button></div>`).join('')}`}
+function shopSearch(q){SHOPQ.q=q.trim();clearTimeout(SHOPQ.t);if(SHOPQ.q.length<2){SHOPQ.list=null;drawShop();return}
+ SHOPQ.busy=1;drawShop();const mine=SHOPQ.q;SHOPQ.t=setTimeout(()=>API('/shopfoods?q='+encodeURIComponent(mine)).then(r=>{if(SHOPQ.q!==mine)return;SHOPQ.list=r.foods||[];SHOPQ.busy=0;drawShop()}).catch(()=>{SHOPQ.busy=0;SHOPQ.list=[];drawShop()}),300)}
+function drawShop(){const e=$('#shoplist');if(e)e.innerHTML=shopRows()}
+/* admin: import */
+let SHOPADM=null,SHOPRUN=null;
+function shopsCard(){if(!SHOPADM){SHOPADM={loading:1};API('/admin/shops').then(r=>{SHOPADM=r;if(tab==='admin')render()}).catch(e=>{SHOPADM={err:e.message}})}
+ const A=SHOPADM;if(A.loading)return'<div class="card"><h2>Shop foods</h2><p class="mute">Loading…</p></div>';if(A.err)return`<div class="card"><h2>Shop foods</h2><p class="mute">${esc(A.err)}</p></div>`;
+ const st=A.state||{shops:{}},R=SHOPRUN;
+ return`<div class="card"><div class="row sp"><h2>Shop foods</h2><span class="pill">${(st.indexed||0).toLocaleString()} searchable</span></div>
+ <p class="mute">Loads popular UK supermarket products from Open Food Facts so everyone can find them by name in Add food, and scan them instantly. Runs from this page: keep it open while it works.</p>
+ ${A.shops.map(x=>{const s=st.shops[x.key]||{};return`<div class="row sp" style="flex-wrap:nowrap;margin-top:8px"><label class="row" style="gap:8px;flex:1"><input type="checkbox" name="shopsel" value="${x.key}" ${R?'disabled':''} ${s.done?'':'checked'}> ${esc(x.name)}</label><span class="mute num">${s.added?s.added.toLocaleString()+' foods'+(s.done?' · all done':''):'not loaded'}</span></div>`}).join('')}
+ <label class="f" style="margin-top:10px">Pages per shop this run (100 foods each)<select id="shoppages" ${R?'disabled':''}>${[2,5,10,20].map(n=>`<option ${n===5?'selected':''}>${n}</option>`).join('')}</select></label>
+ ${R?`<div class="card" role="status" aria-live="polite"><b>${esc(R.msg)}</b><div class="aiwtrack"><div style="height:100%;background:var(--blue);border-radius:99px;width:${Math.round(R.done/R.total*100)}%"></div></div><p class="mute" style="margin-top:6px">${R.added.toLocaleString()} foods added this run</p></div><button class="btn g w" data-act="shopstop">Stop</button>`
+ :`<button class="btn w" data-act="shopgo">Import selected shops</button><div class="row" style="margin-top:8px">${st.stale?'<button class="btn g s" data-act="shopindex">Update search</button>':''}<button class="lk" data-act="shopreset">Clear and start again</button></div>`}</div>`}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function shopImport(keys,pages){const R=SHOPRUN={done:0,total:keys.length*pages,added:0,msg:'Starting…',stop:false};render();
+ const names=Object.fromEntries(SHOPADM.shops.map(x=>[x.key,x.name]));
+ try{for(const k of keys){let got=0,tries=0;
+   while(got<pages&&!R.stop){R.msg=`${names[k]}: page ${got+1} of ${pages}…`;if(tab==='admin')render();
+    try{const r=await API('/admin/shops/import',{method:'POST',body:{shop:k}});tries=0;if(r.retryTag){await sleep(6500);continue}
+     got++;R.done++;R.added+=r.added;if(r.done){R.done+=pages-got;break}}
+    catch(e){if(++tries>3){R.msg=`${names[k]}: skipped (${e.message})`;R.done+=pages-got;break}R.msg=`${names[k]}: ${e.status===429?'Open Food Facts asked us to slow down. Waiting a minute…':'retrying…'}`;if(tab==='admin')render();await sleep(e.status===429?60000:8000);continue}
+    await sleep(6500)} // Open Food Facts allows about 10 searches a minute
+   if(R.stop)break}
+  R.msg='Updating search…';if(tab==='admin')render();const r=await API('/admin/shops/index',{method:'POST'});toast(`Done: ${r.indexed.toLocaleString()} shop foods are searchable`)}
+ catch(e){toast(e.message)}
+ SHOPRUN=null;SHOPADM=null;render()}
 function aiCard(){const A=ADMSET;if(!A||A.loading)return'<div class="card"><h2>AI estimates</h2><p class="mute">Loading…</p></div>';if(A.err)return'';
  const t=A.usage[0]||{ai:0,cached:0};const wk=A.usage.reduce((a,x)=>({ai:a.ai+(x.ai||0),c:a.c+(x.cached||0)}),{ai:0,c:0});
  return`<form class="card" id="aicfg"><div class="row sp"><h2>AI estimates</h2><span class="pill">${esc(A.provider)}</span></div>
@@ -1405,6 +1439,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  else if(a==='dnext'){if(cur<today()){cur=addD(cur,1);render()}}
  else if(a==='add')openSheet({mode:'add',meal:b.dataset.m,tab:SAMPLE?'describe':S.foods.length?'saved':'manual',q:'',scan:{},pre:null});
  else if(a==='stab'){const m=document.querySelector('#sheet input[name=meal]:checked');if(m)SH.meal=m.value;SH.tab=b.dataset.t;renderSheet()}
+ else if(a==='pickshop'){const f=SHOPHITS[+b.dataset.i];if(f){const fd={...f};delete fd.shops;openPortion(fd,{src:f.shops?'from '+f.shops:'from Open Food Facts',fresh:1})}}
+ else if(a==='shopgo'){const keys=[...document.querySelectorAll('input[name=shopsel]:checked')].map(x=>x.value);if(!keys.length){toast('Tick at least one shop');return}shopImport(keys,+$('#shoppages').value||5)}
+ else if(a==='shopstop'){if(SHOPRUN){SHOPRUN.stop=true;SHOPRUN.msg='Stopping after this page…';render()}}
+ else if(a==='shopindex'){API('/admin/shops/index',{method:'POST'}).then(r=>{toast(r.indexed.toLocaleString()+' shop foods searchable');SHOPADM=null;render()}).catch(e=>toast(e.message))}
+ else if(a==='shopreset'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to clear the shop catalogue';return}API('/admin/shops/reset',{method:'POST',body:{}}).then(()=>API('/admin/shops/index',{method:'POST'})).then(()=>{SHOPADM=null;render();toast('Shop catalogue cleared')}).catch(e=>toast(e.message))}
  else if(a==='pick'){const f=S.foods.find(x=>x.id===b.dataset.id);if(f)openPortion(f)}
  else if(a==='gstep'){const sg=num(SH.food.sg);const g=Math.max(1,Math.round(SH.s*sg+ +b.dataset.v));SH.s=g/sg;$('#pg').value=g;updPortion()}
  else if(a==='padd'){const d=cur;if(SH.entryId){setDay(d,dayList(d).map(e=>e.id===SH.entryId?{...e,s:SH.s,m:SH.meal}:e));closeSheet();render();return}
@@ -1526,7 +1565,7 @@ document.addEventListener('input',ev=>{const t=ev.target;
  if(SH&&SH.mode==='recipe'){if(t.id==='rn'){SH.r.n=t.value;return}if(t.id==='ry'){SH.r.y=t.value;recRefresh();return}if(t.dataset.rq!=null){SH.r.ing[+t.dataset.rq].q=t.value;recRefresh();return}if(t.id==='recq'){SH.q=t.value;$('#reclist').innerHTML=recPick(sortedFoods(t.value).filter(f=>f.id!==SH.id).slice(0,40));return}}
  if(t.id==='exq'&&SH){SH.q=t.value;const q=t.value.toLowerCase();const L=EX.filter(e=>!q||e.n.toLowerCase().includes(q)||MUS[e.m].toLowerCase().includes(q)).slice(0,60);$('#exlist').innerHTML=L.map(e=>`<button class="ent" data-act="pickexgo" data-id="${e.id}"><span><b style="font-weight:600">${esc(e.n)}</b><br><span class="mute">${MUS[e.m]} · ${e.eq.map(q=>EQN[q]).join(', ')}</span></span><b>+</b></button>`).join('');return}
  if(t.dataset.k&&S.draft){S.draft.ex[+t.dataset.i][+t.dataset.j][t.dataset.k]=t.value;saveCore()}
- else if(t.id==='sq'){SH.q=t.value;$('#slist').innerHTML=foodRows(sortedFoods(SH.q),'add')}
+ else if(t.id==='sq'){SH.q=t.value;$('#slist').innerHTML=foodRows(sortedFoods(SH.q),'add');shopSearch(t.value)}
  else if(t.id==='foodq'){foodQ=t.value;$('#foodlist').innerHTML=foodRows(sortedFoods(foodQ),'manage')}
  else if(t.id==='libq'){libQ=t.value;const L=EX.filter(e=>(!libM||e.m===libM)&&(!libQ||e.n.toLowerCase().includes(libQ.toLowerCase())));$('#liblist').innerHTML=L.map(e=>`<details class="ex" style="display:block"><summary><b style="font-weight:600">${esc(e.n)}</b><br><span class="mute">${MUS[e.m]} · ${e.eq.map(q=>EQN[q]).join(', ')}</span></summary><ul class="cues">${e.c.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>${vidLinks(e)}</details>`).join('')||'<p class="empty">No exercises match.</p>'}
  else if(t.dataset&&t.dataset.aion!=null&&SH&&SH.ai){SH.ai.items[+t.dataset.aion].on=t.checked;aiTotals()}

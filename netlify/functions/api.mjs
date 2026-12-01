@@ -8,6 +8,7 @@
 //   ANTHROPIC_API_KEY  enables "photo the nutrition label" and "describe a food" estimates
 //   AI_MODEL           Claude model for those features (default claude-haiku-5-5)
 //   OFF_CONTACT        email shown to Open Food Facts in the User-Agent header
+import * as SHOPLIB from "../lib/shops.mjs";
 import { quickGuess } from "../lib/quickguess.mjs";
 import { getVapid, pushStore, pushUser, validSub } from "../lib/push.mjs";
 import { getStore } from "@netlify/blobs";
@@ -516,6 +517,10 @@ export default async (req) => {
       }
     }
 
+    if (parts[0] === "shopfoods" && m === "GET") {
+      const q = String(url.searchParams.get("q") || "").slice(0, 80);
+      return json({ foods: await SHOPLIB.searchShops(q) });
+    }
     if (parts[0] === "food") {
       if (m === "GET" && /^\d{6,14}$/.test(parts[1] || "")) return json(await lookup(parts[1]));
       if (m === "POST") {
@@ -532,6 +537,15 @@ export default async (req) => {
 
     if (parts[0] === "admin") {
       if (u.role !== "admin") return fail(403, "Admins only");
+      if (parts[1] === "shops") {
+        if (m === "GET") return json({ shops: SHOPLIB.SHOPS.map(({ key, name }) => ({ key, name })), state: await SHOPLIB.getState() });
+        const b = (await readBody(req, 2000)) || {};
+        try {
+          if (parts[2] === "import") return json(await SHOPLIB.importPage(String(b.shop || ""), parseOFF, products));
+          if (parts[2] === "index") return json({ indexed: await SHOPLIB.buildIndex() });
+          if (parts[2] === "reset") { await SHOPLIB.resetShop(b.shop ? String(b.shop) : ""); return json({ ok: true }); }
+        } catch (e) { return fail(e.status || 500, e.message || "Import failed"); }
+      }
       if (parts[1] === "backups") {
         const act = parts[2] || "";
         if (m === "GET" && !act) {
