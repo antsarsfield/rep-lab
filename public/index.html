@@ -536,14 +536,15 @@ function sugg0(it,e){return{w:'',txt:e.m==='mobility'?'Mobility: '+(MOBD[it.id]|
 /* Changing the plan mid-workout keeps what's been done: sets are matched to exercises by id,
    ticked sets are never dropped, and a swapped-out exercise with ticked sets stays as "done". */
 function snapDraft(){const D=S.draft;if(!D)return null;const day=S.plan[D.day]||{items:[]};return{day:D.day,list:day.items.map((it,k)=>({id:it.id,rows:(D.ex[k]||[]).map(r=>({...r}))})),skip:(D.skip||[]).map(k=>(day.items[k]||{}).id)}}
-function keepDraft(was,refresh){const D=S.draft;if(!was||!D||D.day!==was.day)return;const d=was.day,day=S.plan[d],fresh=newDraft(d);const pool=was.list.slice();
+function keepDraft(was,refresh){const D=S.draft;if(!was||!D||D.day!==was.day)return;const d=was.day,day=S.plan[d],fresh=newDraft(d);const pool=was.list.concat((D.extra||[]).map(x=>({id:x.id,rows:x.rows.map(r=>({...r}))})));// swapping back picks its sets up again
+
  const ex=day.items.map((it,k)=>{const at=pool.findIndex(x=>x&&x.id===it.id);if(at<0)return fresh.ex[k];const old=pool[at].rows;pool[at]=null;const want=fresh.ex[k].length;
   let rows=refresh?old.filter(r=>r.done):old.slice();
   for(let j=rows.length-1;rows.length>want&&j>=0;j--)if(!rows[j].done)rows.splice(j,1);   // trim only unticked sets
   while(rows.length<want)rows.push({...fresh.ex[k][rows.length]});                    // top up with fresh sets
   return rows});
  const gone=pool.filter(x=>x&&x.rows.some(r=>r.done)).map(x=>({id:x.id,rows:x.rows.filter(r=>r.done)}));
- const extra=(D.extra||[]).concat(gone);const skipIds=new Set(was.skip.filter(Boolean));
+ const extra=gone;const skipIds=new Set(was.skip.filter(Boolean));
  S.draft={...D,ex,extra,skip:day.items.map((it,k)=>skipIds.has(it.id)?k:-1).filter(k=>k>=0)}}
 function extraCards(){const X=(S.draft&&S.draft.extra)||[];return X.map((x,n)=>{const e=byId[x.id]||{n:'Exercise'};return`<article class="card"><div class="row sp"><div><h3>${esc(e.n)}</h3><p class="mute">Swapped out today · ${x.rows.length} set${x.rows.length===1?'':'s'} done, will be saved</p></div><span class="pill gr">Done</span></div><p class="mute" style="margin-top:6px">${x.rows.map(r=>`${r.ty==='w'?'W ':r.ty==='d'?'D ':''}${+r.w?r.w+' kg × ':''}${r.r||0}`).join(' · ')}</p></article>`}).join('')}
 const deloadOn=()=>!!(S.deload&&S.deload.until>=today());
