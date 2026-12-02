@@ -346,10 +346,44 @@ const ACT_MAP = [["run", "run"], ["jog", "run"], ["walk", "walk"], ["hik", "hike
 const actType = (s) => { s = String(s || "").toLowerCase().replace(/_/g, " "); for (const [k, v] of ACT_MAP) if (s.includes(k)) return v; return "other"; };
 const prettyType = (s) => String(s || "Workout").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40);
 // Turn any supported payload into per-day health data: { date: { st?, ae?, hs?, ha?, w? } }
+// Turns the many ways Shortcuts writes a date into YYYY-MM-DD: "2026-12-01", "2026-12-01T00:00:00Z",
+// "1 Dec 2026 at 00:00", "1 December 2026", "01/12/2026, 00:00" (UK order).
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function dayOf(v, tz) {
+  const t = String(v ?? "").trim(); if (!t) return null;
+  const pad = (n) => String(n).padStart(2, "0");
+  let m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(t);
+  if (m) return /T\d/.test(m[4]) && /(Z|[+-]\d{2}:?\d{2})$/.test(m[4]) ? localDate(t, tz) : `${m[1]}-${m[2]}-${m[3]}`;
+  m = /(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,})\.?,?\s+(\d{4})/.exec(t);
+  if (m && MON[m[2].slice(0, 3).toLowerCase()]) return `${m[3]}-${pad(MON[m[2].slice(0, 3).toLowerCase()])}-${pad(m[1])}`;
+  m = /([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/.exec(t); // "Dec 1, 2026"
+  if (m && MON[m[1].slice(0, 3).toLowerCase()]) return `${m[3]}-${pad(MON[m[1].slice(0, 3).toLowerCase()])}-${pad(m[2])}`;
+  m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})/.exec(t);
+  if (m) { const y = m[3].length === 2 ? "20" + m[3] : m[3]; return `${y}-${pad(m[2])}-${pad(m[1])}`; }
+  const ms = Date.parse(t); return Number.isFinite(ms) ? localDate(ms, tz) : null;
+}
 function parseHealth(b, tz) {
   const days = {};
   const day = (d) => (days[d] = days[d] || {});
   const today = localDate(Date.now(), tz);
+  // 0) A week of daily totals (iPhone Shortcut, "Group by Day"): values with their dates, as lists or one per line.
+  //    { steps:[4165, 5200], stepDays:["2026-12-01", ...], active:[...], activeDays:[...] }
+  if (b.stepDays != null || b.activeDays != null) {
+    const list = (v) => (Array.isArray(v) ? v : String(v ?? "").split(/\r?\n|;/)).map((x) => (typeof x === "string" ? x.trim() : x)).filter((x) => x !== "" && x != null);
+    const val = (v) => (typeof v === "number" ? v : (() => { const m = String(v).replace(/,/g, "").match(/-?\d+(\.\d+)?/); const n = m ? +m[0] : NaN; return /\bkj\b/i.test(String(v)) ? n / 4.184 : n; })());
+    const oldest = localDate(Date.now() - 62 * 864e5, tz);
+    const pair = (vals, dates, key) => {
+      const V = list(vals), Dt = list(dates);
+      for (let i = 0; i < Math.min(V.length, Dt.length, 62); i++) {
+        const d = dayOf(Dt[i], tz), n = val(V[i]);
+        if (!d || d > today || d < oldest || !Number.isFinite(n) || n < 0) continue;
+        day(d)[key] = Math.round(n);
+      }
+    };
+    if (b.stepDays != null) pair(b.steps, b.stepDays, "st");
+    if (b.activeDays != null) pair(b.active ?? b.activeEnergy, b.activeDays, "ae");
+    return days;
+  }
   // Shortcuts may send a total ("5234"), text with units ("5,234 steps") or the raw list of samples.
   // Lists of plain values (not Android objects) are added up, so either way works.
   const plainList = (v) => Array.isArray(v) && v.every((x) => x == null || typeof x !== "object");

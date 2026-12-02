@@ -601,7 +601,7 @@ function vDiary(){
  <div class="ex"><span>Steps${num(A.st)?'':' <span class="mute">(not entered)</span>'}</span><b class="num">${num(A.st)?k0(A.st):'–'}</b></div>
  ${num(A.ae)?`<div class="ex"><span>Active energy (Health)${A.src==='health'&&A.hu?` <span class="mute">· synced ${new Date(A.hu).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</span>`:''}</span><b class="num">${k0(A.ae)}</b></div>`:''}
  ${(A.w||[]).map(w=>`<button class="ent" data-act="editwk" data-id="${esc(w.id)}"><span><b style="font-weight:600">${esc(w.label||(actBy[w.t]||actBy.other)[1])}</b><br><span class="mute">${esc(w.min)} min${w.h?' · from Health':' · intensity '+esc(w.i)+'/10'}</span></span><b>${k0(wK(w,cur))}</b></button>`).join('')}
- <div class="row" style="margin-top:6px"><button class="btn b s" data-act="addwk">+ Add workout</button><button class="btn g s" data-act="health">Steps & Health</button></div>
+ <div class="row" style="margin-top:6px"><button class="btn b s" data-act="addwk">+ Add workout</button><button class="btn g s" data-act="health">Steps & Health</button>${IOS&&!VIEW?'<a class="btn g s" style="text-decoration:none;display:inline-flex;align-items:center" href="shortcuts://run-shortcut?name=Rep%20Lab%20sync" data-act="syncnow">↻ Sync steps now</a>':''}</div>
  ${num(A.ae)&&(A.w||[]).length?'<p class="mute" style="margin-top:8px">Health’s active energy already includes workouts tracked by your phone or watch, so it replaces the steps and workout estimates for this day.</p>':''}
  ${list.length?`<p class="tip">Estimated burn today ${k0(burn)} kcal (resting ${k0(bmrOn(cur))} + activity ${k0(act.k)} + digestion). Eaten minus burned: <b>${bal>0?'+':'−'}${k0(Math.abs(bal))} kcal</b>, a predicted ${kg(bal)} for the day.</p>`:''}</article>`;
  const yest=dayList(addD(cur,-1));
@@ -782,25 +782,23 @@ function healthCard(){if(VIEW)return'';if(!HC){HC={loading:1};API('/health-code'
  h+=`<div class="row" style="margin-top:10px"><button class="btn ${H.has?'g':'b'} s" data-act="hcnew">${H.has?'Make a new sync link':'Turn on Health sync'}</button>${H.has?'<button class="lk" data-act="hcoff">Turn off</button>':''}</div>
  ${H.has&&!H.url?'<p class="mute" style="margin-top:6px">Lost your link? Make a new one, and the old one stops working.</p>':''}
  <details style="margin-top:12px"><summary class="lk">iPhone: set up with Shortcuts (free, about 5 minutes)</summary>
- <p class="mute" style="margin-top:8px">Blue words in the pictures are things you tap.</p>
+ <p class="mute" style="margin-top:8px">This sends your daily totals for the last 7 days every time it runs, so a missed night fills itself in. Blue words are things you tap.</p>
  <div class="gd">
  <div class="gs"><span class="gn">1</span><div><b>Copy your sync link</b><p>Tap <b>Turn on Health sync</b> above (or <b>Make a new sync link</b>), then <b>Copy</b>.</p></div></div>
- <div class="gs"><span class="gn">2</span><div><b>Start a new automation</b><p>Open the <b>Shortcuts</b> app. Tap <b>Automation</b> at the bottom, then <b>+</b> at the top right. Choose <b>Time of Day</b>.</p>
-  <div class="sc"><div class="scr">Time of Day <span class="scv">9:30 pm</span></div><div class="scr">Repeat <span class="scv">Daily</span></div><div class="scr"><span>Run Immediately</span><span class="sctick">✓</span></div></div>
-  <p>Set it like this, tap <b>Next</b>, then <b>New Blank Automation</b>.</p></div></div>
- <div class="gs"><span class="gn">3</span><div><b>Get today's steps</b><p>Tap <b>Add Action</b>, search <b>Find Health Samples</b> and tap it. Tap <b>Type</b> and pick <b>Steps</b>. Tap <b>Add Filter</b> if needed so it says <b>Start Date is today</b>.</p>
-</div></div>
- <div class="gs"><span class="gn">4</span><div><b>Add them up</b><p>Search <b>Calculate Statistics</b> and tap it. Tap <b>Average</b> and change it to <b>Sum</b>.</p>
-  <p>Steps 2 to 4 should look like this:</p><img class="gimg" src="/guide/ios-steps.jpg" alt="Shortcuts showing At 9:30pm, then Find Health Samples where Type is Steps and Start Date is today, then Calculate the Sum of Health Samples" loading="lazy" width="600"></div></div>
- <div class="gs"><span class="gn">5</span><div><b>Do the same for calories</b><p>Repeat steps 3 and 4, but pick <b>Active Energy</b> instead of Steps. It should look like this, underneath the first two blocks:</p><img class="gimg" src="/guide/ios-active.jpg" alt="Find Health Samples where Type is Active Energy and Start Date is today, then Calculate the Sum of Health Samples" loading="lazy" width="600"></div></div>
- <div class="gs"><span class="gn">6</span><div><b>Send it to Rep Lab</b><p>Search <b>Get Contents of URL</b> and tap it. Tap the blue <b>URL</b> and paste your link. Tap the little <b>›</b> arrow to show more, then set <b>Method</b> to <b>POST</b> and <b>Request Body</b> to <b>JSON</b>.</p>
-<img class="gimg" src="/guide/ios-url.jpg" alt="Get contents of your sync link, Method POST, Request Body JSON. The code in the link is blurred here." loading="lazy" width="600"><p class="mute">Your code is blurred in this picture. Yours will show the full link.</p></div></div>
- <div class="gs"><span class="gn">7</span><div><b>Add the two numbers</b><p>Tap <b>Add new field</b> → <b>Number</b>. Type <b>steps</b> as the key. Tap the value box, delete any <b>0</b>, then tap <b>Select Variable</b> (above the keyboard) and tap the <b>first Calculate the Sum</b> block.</p>
-  <p>Add another Number field called <b>active</b> and pick the <b>second Calculate the Sum</b> block.</p>
-  <p class="lbl" style="margin-top:10px">Like this</p><img class="gimg" src="/guide/ios-right.jpg" alt="Right: steps and active both set to Sum with a grey chart icon" loading="lazy" width="600">
-  <p class="lbl" style="margin-top:10px">Not like this</p><img class="gimg" src="/guide/ios-wrong.jpg" alt="Wrong: steps and active both set to Health Samples with a red heart icon" loading="lazy" width="600">
-  <p class="tip">Right: a grey <b>▮▮ chart</b> icon. Not quite: a red <b>♥ Health Samples</b> icon means you tapped a Find block. Tap the bubble, <b>Clear</b>, and pick the Calculate block instead. Each bubble should come from a <b>different</b> Calculate block.</p></div></div>
- <div class="gs"><span class="gn">8</span><div><b>Test it</b><p>Tap <b>Done</b>. Open the automation and press <b>▶</b> at the bottom. Tap <b>Allow</b> when it asks for Health access.</p><p>A box like this appears underneath. It means it worked:</p><img class="gimg" src="/guide/ios-ok.jpg" alt="Result box showing days 1 and ok true" loading="lazy" width="600"><p> Open your Diary here: today's steps and active calories appear within a minute, and <b>Last sync</b> above updates.</p></div></div>
+ <div class="gs"><span class="gn">2</span><div><b>Make a new shortcut</b><p>Open the <b>Shortcuts</b> app, stay on the <b>Shortcuts</b> tab and tap <b>+</b>. Tap the name at the top, choose <b>Rename</b> and call it exactly <b>Rep Lab sync</b>.</p></div></div>
+ <div class="gs"><span class="gn">3</span><div><b>Get a week of steps</b><p>Search <b>Find Health Samples</b> and tap it. Set <b>Type</b> to <b>Steps</b>. Tap <b>Start Date</b>, choose <b>is in the last</b> and set <b>7 days</b>. Set <b>Group by</b> to <b>Day</b>.</p>
+  <div class="sc"><div class="sch"><span class="sci red">♥</span>Find <span class="scv">Health Samples</span></div><div class="scr">Type is <span class="scv">Steps</span></div><div class="scr">Start Date <span class="scv">is in the last 7 days</span></div><div class="scr">Group by <span class="scv">Day</span></div></div>
+  <p class="mute">Grouping by day gives one total per day, matching the Health app. No "Calculate Statistics" needed.</p></div></div>
+ <div class="gs"><span class="gn">4</span><div><b>Same for calories</b><p>Add another <b>Find Health Samples</b> with Type <b>Active Energy</b>, <b>is in the last 7 days</b>, Group by <b>Day</b>.</p></div></div>
+ <div class="gs"><span class="gn">5</span><div><b>Send it to Rep Lab</b><p>Search <b>Get Contents of URL</b> and tap it. Tap the blue <b>URL</b> and paste your link. Tap the <b>›</b> arrow, then set <b>Method</b> to <b>POST</b> and <b>Request Body</b> to <b>JSON</b>.</p>
+  <img class="gimg" src="/guide/ios-url.jpg" alt="Get contents of your sync link, Method POST, Request Body JSON. The code in the link is blurred here." loading="lazy" width="600"><p class="mute">Your code is blurred in this picture.</p></div></div>
+ <div class="gs"><span class="gn">6</span><div><b>Add four fields</b><p>Tap <b>Add new field</b> → <b>Text</b> four times and type these keys. For each value, tap the box, tap <b>Select Variable</b> and tap the Find block shown. Then tap the bubble you just added and pick the detail shown (<b>Value</b> or <b>Start Date</b>).</p>
+  <div class="sc"><div class="scr"><span>steps</span><span class="scv">Health Samples (Steps) · Value</span></div><div class="scr"><span>stepDays</span><span class="scv">Health Samples (Steps) · Start Date</span></div><div class="scr"><span>active</span><span class="scv">Health Samples (Active Energy) · Value</span></div><div class="scr"><span>activeDays</span><span class="scv">Health Samples (Active Energy) · Start Date</span></div></div>
+  <p class="tip">The keys must be spelt exactly like this, including the capital D. If you can't find "Value", leaving the bubble as plain <b>Health Samples</b> usually works too, but each <b>Start Date</b> must be set.</p></div></div>
+ <div class="gs"><span class="gn">7</span><div><b>Test it</b><p>Tap <b>Done</b>, then tap the shortcut to run it. Tap <b>Allow</b> when it asks for Health access. A box like this appears. <b>"ok": true</b> means it worked, and <b>"days"</b> is how many days were sent (7 for a full week; this picture is from a one-day test):</p><img class="gimg" src="/guide/ios-ok.jpg" alt="Result box showing days and ok true" loading="lazy" width="600"><p>Then come back here and tap <b>Sync steps now</b> any time to update.</p></div></div>
+ <div class="gs"><span class="gn">8</span><div><b>Make it automatic</b><p>Go to the <b>Automation</b> tab → <b>+</b> → <b>Time of Day</b>. Pick a time you're usually on your phone (like <b>10 pm</b>), <b>Daily</b>, <b>Run Immediately</b> → <b>Next</b> → <b>New Blank Automation</b>. Add <b>Run Shortcut</b> and choose <b>Rep Lab sync</b>.</p>
+  <div class="sc"><div class="sch"><span class="sci" style="background:#ff9f0a">◷</span>At <span class="scv">10:00 pm</span>, daily</div><div class="sch"><span class="sci" style="background:#0a84ff">▶</span>Run <span class="scv">Rep Lab sync</span></div></div>
+  <p class="mute">iPhone keeps Health data locked while the phone is locked, so a run at 3 am will fail. Add a second automation for the morning (like 8 am) to be safe. Any day that gets missed is filled in next time.</p></div></div>
  </div>
  <p class="mute">Prefer an app? <b>Health Auto Export</b> (App Store, paid tier) can send to the same link automatically: choose a REST API automation, paste the link, JSON format, Steps and Active Energy, plus Workouts.</p></details>
  <details style="margin-top:8px"><summary class="lk">Android: set up with HC Webhook (free)</summary><ol class="cues">
@@ -943,6 +941,7 @@ function mealsCard(){const L=mealList();return`<div class="card"><h2>Meals</h2><
  <p class="mute" style="margin-top:6px">Removing a meal keeps anything already logged in it; it shows under Other.</p></div>`}
 
 /* ---------- Reminders (web push) ---------- */
+const IOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const PUSH_OK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const REMS=[['log','Log my food','20:00'],['weigh','Weigh-in','07:30'],['workout','Workout','17:30'],['checkin','Weekly check-in','09:00']];
 const WDN=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -1318,7 +1317,9 @@ async function initSync(){setSync('saving');
   if(changed){persist();if(!SH)render()}setSync('sync');if(dirty.size)flush()}
  catch(e){setSync('local')}}
 window.addEventListener('online',()=>{if(ME&&dirty.size)flush()});
-let lastPull=Date.now();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ME&&!VIEW&&Date.now()-lastPull>60000){lastPull=Date.now();initSync()}});
+let lastPull=Date.now(),SYNCWAIT=0;document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!ME||VIEW)return;
+ if(Date.now()-SYNCWAIT<180000){SYNCWAIT=0;lastPull=Date.now();initSync();setTimeout(()=>{lastPull=Date.now();initSync()},5000);return} // back from the Shortcuts app: fetch the new steps
+ if(Date.now()-lastPull>60000){lastPull=Date.now();initSync()}});
 
 /* ---------- Login ---------- */
 function showLogin(msg){applyTheme();closeSheet();$('#nav').innerHTML='';$('#timer').classList.remove('on');
@@ -1432,6 +1433,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  if(VIEW&&!VIEW_OK.has(a)){ev.preventDefault();toast('Read only while viewing '+VIEW);return}
  if(a==='exitview'){exitView();return}
  if(a==='clmore'){const box=b.closest('.clampbox'),id=box.dataset.cl;if(OPENCL.has(id))OPENCL.delete(id);else OPENCL.add(id);const o=OPENCL.has(id);box.classList.toggle('open',o);b.textContent=o?'Show less':'… More';b.setAttribute('aria-expanded',o);return}
+ if(a==='syncnow'){SYNCWAIT=Date.now();return} // the link itself opens Shortcuts
  if(a==='aicancel'){aiCancel();return}
  if(a==='pushon'){pushOn();return}
  if(a==='pushoff'){pushOff();return}
